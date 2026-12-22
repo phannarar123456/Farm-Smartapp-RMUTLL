@@ -112,7 +112,7 @@ const NOTE = { stratAll: F.STRATEGIES.map(s => `<b>${s.name}</b> ${s.note}`).joi
 
 /* ---------- ผู้ใช้และสิทธิ์ ---------- */
 const auth = Auth.create(store('localStorage'), store('sessionStorage'));
-const me = () => auth.current(), isAdmin = () => { const u = me(); return !!u && !u.first && u.role === 'admin'; };
+const me = () => auth.current(), isAdmin = () => { const u = me(); return !!u && u.role === 'admin'; };
 const ADMIN_PAGES = ['manage', 'userform'];
 const ADMIN_ACTS = ['cell', 'mtab', 'useprice', 'delsup', 'reset', 'uedit', 'unew', 'uoff', 'ureset', 'uunlock', 'urevoke', 'pinok'];
 const mine = () => { const u = me(); return u.role === 'admin' ? db.cows : db.cows.filter(c => c.by === u.id || c.ed === u.id || db.log.some(x => x.cow === c.id && x.by === u.id)); }; // ผู้ดูแลโคเห็นรายงานเฉพาะโคที่ตนบันทึก
@@ -127,9 +127,9 @@ const userField = () => `<label>${lab('user', 'ชื่อผู้ใช้')}
 const pinField = (id, t, ac = 'new-password') => `<div><label for="${id}">${lab('lock', t)}</label><div class="pin"><input id="${id}" data-pin type="password" inputmode="numeric" maxlength="6" autocomplete="${ac}"><button type="button" data-act="eye" data-v="${id}" aria-pressed="false" aria-label="แสดง ${t}" title="แสดง PIN">${I('eye')}</button></div></div>`;
 function usersTab() {
   const list = auth.list(), my = me().id;
-  return `${newPin ? `<div class="card hero d newpin"><span class="il">${I('key')}PIN ชั่วคราวของ ${esc(newPin.user)}</span><p class="big">${newPin.pin}</p><small>แจ้งผู้ใช้ตอนนี้ ปิดแล้วดูซ้ำไม่ได้ ผู้ใช้ต้องตั้ง PIN ใหม่เมื่อเข้าครั้งแรก</small><button class="ghost" data-act="pinok">${I('ok')}แจ้งแล้ว</button></div>` : ''}
+  return `${newPin ? `<div class="card hero d newpin"><span class="il">${I('key')}PIN ของ ${esc(newPin.user)}</span><p class="big">${newPin.pin}</p><small>แจ้งผู้ใช้ตอนนี้ ใช้เข้าระบบได้เลย ปิดแล้วดูซ้ำไม่ได้</small><button class="ghost" data-act="pinok">${I('ok')}แจ้งแล้ว</button></div>` : ''}
     <button class="cta" data-act="unew">เพิ่มผู้ใช้${I('plus')}</button>
-    ${list.map(u => `<button class="card row urow${u.off ? ' off' : ''}" data-act="uedit" data-v="${u.id}" aria-label="แก้ไข ${esc(u.name)}"><span class="ico">${I(u.role === 'admin' ? 'shield' : 'cow')}</span><span class="grow"><strong>${esc(u.name)}</strong><small>${esc(u.user)} · ${Auth.ROLES[u.role]}${u.pos ? ' · ' + esc(u.pos) : ''}</small></span>${u.id === my ? '<span class="tag">ฉัน</span>' : u.off ? '<span class="tag b">ปิดใช้งาน</span>' : u.locked ? '<span class="tag a">ถูกล็อก</span>' : u.first ? '<span class="tag a">รอตั้ง PIN</span>' : ''}${I('go')}</button>`).join('')}
+    ${list.map(u => `<button class="card row urow${u.off ? ' off' : ''}" data-act="uedit" data-v="${u.id}" aria-label="แก้ไข ${esc(u.name)}"><span class="ico">${I(u.role === 'admin' ? 'shield' : 'cow')}</span><span class="grow"><strong>${esc(u.name)}</strong><small>${esc(u.user)} · ${Auth.ROLES[u.role]}${u.pos ? ' · ' + esc(u.pos) : ''}</small></span>${u.id === my ? '<span class="tag">ฉัน</span>' : u.off ? '<span class="tag b">ปิดใช้งาน</span>' : u.locked ? '<span class="tag a">ถูกล็อก</span>' : ''}${I('go')}</button>`).join('')}
     ${info('บัญชีเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น ยังใช้ข้ามเครื่องไม่ได้ ควรมีผู้ดูแลระบบอย่างน้อย 2 คน เผื่อคนหนึ่งลืม PIN')}`;
 }
 
@@ -144,11 +144,8 @@ const PAGES = {
     <label>${lab('user', 'ชื่อ-นามสกุล')}<input id="gName" maxlength="80" autocomplete="name"></label>${userField()}${pinField('gPin', 'PIN 4–6 หลัก')}${pinField('gPin2', 'ยืนยัน PIN')}
     <p class="err" id="gErr" role="alert"></p><button class="cta">เริ่มใช้งาน${I('next')}</button></form>`),
 
-  newpin() {
-    const first = me().first, form = `<form id="pinForm" class="card" novalidate>${first ? '' : pinField('gOld', 'PIN ปัจจุบัน', 'current-password')}${pinField('gPin', 'PIN ใหม่ 4–6 หลัก')}${pinField('gPin2', 'ยืนยัน PIN ใหม่')}
-    <p class="mute">ห้ามใช้เลขเรียงหรือเลขซ้ำ เช่น 1234, 0000</p><p class="err" id="gErr" role="alert"></p><button class="cta">บันทึก${I('ok')}</button>${first ? '<button type="button" class="link" data-act="logout">ออกจากระบบ</button>' : ''}</form>`;
-    return first ? gate('ตั้ง PIN ใหม่', form) : `<div class="narrow">${topBar('เปลี่ยน PIN', 'profile')}<div style="margin-top:16px">${form}</div></div>`;
-  },
+  newpin: () => `<div class="narrow">${topBar('เปลี่ยน PIN', 'profile')}<form id="pinForm" class="card" style="margin-top:16px" novalidate>${pinField('gOld', 'PIN ปัจจุบัน', 'current-password')}${pinField('gPin', 'PIN ใหม่ 4–6 หลัก')}${pinField('gPin2', 'ยืนยัน PIN ใหม่')}
+    <p class="mute">ห้ามใช้เลขเรียงหรือเลขซ้ำ เช่น 1234, 0000</p><p class="err" id="gErr" role="alert"></p><button class="cta">บันทึก${I('ok')}</button></form></div>`,
 
   home() {
     const h = herd(), bad = h.rows.filter(x => issues(x).length), good = db.cows.length - bad.length, pct = db.cows.length ? Math.round(good / db.cows.length * 100) : 0;
@@ -220,7 +217,7 @@ const PAGES = {
 
   milk() {
     const today = iso(new Date()), list = milkCows();
-    return `${topBar('บันทึกรีดนม', 'home')}
+    return `${topBar('บันทึกรีดนม', 'profile')}
     <div class="card row"><button class="round" id="mdprev" data-act="mday" data-v="-1" aria-label="วันก่อน">${I('back')}</button><input id="mDate" type="date" max="${today}" value="${milkDay}" aria-label="วันที่รีดนม" style="margin:0;text-align:center"><button class="round" id="mdnext" data-act="mday" data-v="1" aria-label="วันถัดไป"${milkDay >= today ? ' disabled' : ''}>${I('go')}</button></div>
     <div class="card hero d" id="milkSum">${milkSum()}</div>
     ${list.length ? `<div class="card lines"><div class="mrow nh"><span></span><b class="il">${I('sun')}เช้า</b><b class="il">${I('moon')}เย็น</b></div>${list.map(c => { const x = logOf(c.id) || {}, f = (k, t) => `<input id="m-${k}-${esc(c.id)}" data-milk="${esc(c.id)}" data-k2="${k}" type="number" min="0" max="60" step="any" inputmode="decimal" placeholder="กก." value="${x[k] ?? ''}" aria-label="น้ำนม${t} ${esc(c.tag)} กก.">`;
@@ -284,6 +281,7 @@ const PAGES = {
     <label>${lab('user', 'ชื่อ-นามสกุล')}<input id="uName" maxlength="80" autocomplete="off" value="${u ? esc(u.name) : ''}"></label>
     <label>${lab('tag', 'ชื่อผู้ใช้')}<input id="uUser" maxlength="20" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="เช่น staff01" value="${u ? esc(u.user) : ''}"></label>
     <label>${lab('store', 'ตำแหน่ง')}<input id="uPos" maxlength="60" autocomplete="off" value="${u ? esc(u.pos) : ''}"></label>
+    ${u ? '' : `<label>${lab('lock', 'PIN 4–6 หลัก')}<input id="uPin" data-pin inputmode="numeric" maxlength="6" autocomplete="off" value="${Auth.newPin()}"></label><small>ระบบสุ่มให้แล้ว แก้เป็นเลขที่จำง่ายได้ แต่ห้ามเลขเรียงหรือเลขซ้ำ</small>`}
     <div class="pics role" role="radiogroup" aria-label="บทบาท">${r('keeper', 'cow')}${r('admin', 'shield')}</div>
     ${info('ผู้ดูแลระบบ จัดการบัญชี สูตร และราคา ดูรายงานทั้งหมด<br>ผู้ดูแลโค จัดการทะเบียนโค คำนวณสูตร ดูรายงานของตนเอง')}
     <p class="err" id="gErr" role="alert"></p><button class="cta">บันทึก${I('ok')}</button></form>
@@ -425,11 +423,11 @@ const twoPins = () => $('gPin').value === $('gPin2').value ? '' : 'PIN ทั้
 const FORMS = {
   loginForm: () => wait(async () => { if (!$('gUser').value.trim() || !$('gPin').value) return 'กรอกชื่อผู้ใช้และ PIN'; const err = await auth.login($('gUser').value, $('gPin').value, $('gKeep').checked); if (err) { if ($('gPin')) { $('gPin').value = ''; $('gPin').focus(); } return err; } go('home'); }),
   setupForm: () => wait(async () => { const err = Auth.pinError($('gPin').value) || twoPins() || await auth.setup({ name: $('gName').value, user: $('gUser').value }, $('gPin').value); if (err) return err; go('home'); }),
-  pinForm: () => wait(async () => { const first = me().first, err = twoPins() || await auth.changePin(first ? null : $('gOld').value, $('gPin').value); if (err) return err; go(first ? 'home' : 'profile'); toast('ตั้ง PIN ใหม่แล้ว'); }),
+  pinForm: () => wait(async () => { const err = twoPins() || await auth.changePin($('gOld').value, $('gPin').value); if (err) return err; go('profile'); toast('ตั้ง PIN ใหม่แล้ว'); }),
   userForm: () => wait(async () => {
     const pick = document.querySelector('[name=role]:checked'), d = { name: $('uName').value, user: $('uUser').value, pos: $('uPos').value, role: pick.value };
     if (editUser) { const err = auth.update(editUser, d); if (err) return err; toast('บันทึกแล้ว'); }
-    else { const r = await auth.add(d); if (r.error) return r.error; newPin = { user: d.user.trim(), pin: r.pin }; }
+    else { const r = await auth.add(d, $('uPin').value); if (r.error) return r.error; newPin = { user: d.user.trim(), pin: r.pin }; }
     manTab = 'users'; go('manage');
   })
 };
@@ -475,19 +473,19 @@ app.addEventListener('submit', e => {
 });
 
 const NAV = [['home', 'home', 'หน้าหลัก'], ['cows', 'cow', 'โค'], ['assess', 'check', 'สูตร'], ['feeds', 'leaf', 'วัตถุดิบ'], ['profile', 'user', 'ฟาร์ม']];
-const PARENT = { milk: 'home', cowform: 'cows', result: 'assess', report: 'profile', manage: 'profile', basis: 'profile', userform: 'profile', newpin: 'profile' };
+const PARENT = { milk: 'profile', cowform: 'cows', result: 'assess', report: 'profile', manage: 'profile', basis: 'profile', userform: 'profile', newpin: 'profile' };
 let shown = '';
 function draw() {
   const u = me(), uid = u ? u.id : '';
   if (uid !== who) { who = uid; trial = null; draft = null; newPin = null; cowQ = ''; cowStage = ''; manTab = 'price'; $('toast').textContent = ''; } // เปลี่ยนคน ล้างของค้างและปุ่มเลิกทำ
   let id = location.hash.slice(1); if (!Object.hasOwn(PAGES, id)) id = 'home';
-  if (!u) id = auth.empty() ? 'setup' : 'login'; else if (u.first) id = 'newpin'; else if (id === 'login' || id === 'setup' || ADMIN_PAGES.includes(id) && u.role !== 'admin') id = 'home';
+  if (!u) id = auth.empty() ? 'setup' : 'login'; else if (id === 'login' || id === 'setup' || ADMIN_PAGES.includes(id) && u.role !== 'admin') id = 'home';
   if (id === 'milk' && shown !== 'milk') milkDay = iso(new Date());
   if (id !== 'manage' && id !== 'userform') newPin = null;
   if (id === 'cowform') { if (!draft) startForm(); } else { draft = null; editId = null; }
   app.innerHTML = PAGES[id]();
   if (id === 'assess') syncAssess();
-  const on = PARENT[id] || id, first = !u || u.first;
+  const on = PARENT[id] || id, first = !u;
   document.body.classList.toggle('first', first); $('nav').hidden = first;
   $('nav').innerHTML = NAV.map(([h, ic, t]) => `<a href="#${h}" class="${h === 'assess' ? 'mid' : ''}"${h === on ? ' aria-current="page"' : ''}>${I(ic)}${t}</a>`).join('');
   if (shown !== id) scrollTo(0, 0); shown = id;

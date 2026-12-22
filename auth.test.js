@@ -5,7 +5,7 @@ const MIN = 60e3, DAY = 864e5;
 (async () => {
   for (const p of ['1234', '0000', '1111', '987654', '7890', '123', '1234567', '12a4', '']) assert(Auth.pinError(p), p);
   for (const p of ['2580', '1357', '12345'.replace('5', '9'), '112233']) assert.strictEqual(Auth.pinError(p), '', p);
-  for (let i = 0; i < 500; i++) { const p = Auth.tempPin(); assert(/^\d{6}$/.test(p) && !Auth.pinError(p)); }
+  for (let i = 0; i < 500; i++) { const p = Auth.newPin(); assert(/^\d{6}$/.test(p) && !Auth.pinError(p)); }
 
   let t = 1e12; const disk = store(), tab = () => Auth.create(disk, store(), () => t), A = tab();
   assert(A.empty() && !A.current());
@@ -14,19 +14,20 @@ const MIN = 60e3, DAY = 864e5;
   assert(await A.setup({ name: 'แทรก', user: 'evil' }, '2580'), 'ตั้งผู้ดูแลซ้ำไม่ได้');
   assert.strictEqual(A.current().role, 'admin'); assert(!('hash' in A.current()));
 
-  // สร้างบัญชี → PIN ชั่วคราว → บังคับตั้งใหม่
-  const { pin } = await A.add({ name: 'สมชาย', user: 'somchai', pos: 'คนเลี้ยง', role: 'keeper' });
+  // สร้างบัญชีพร้อม PIN → เข้าได้เลย
+  const pin = Auth.newPin(), som = { name: 'สมชาย', user: 'somchai', pos: 'คนเลี้ยง', role: 'keeper' };
+  assert.match((await A.add(som, '1234')).error, /เรียง/); assert.strictEqual((await A.add(som, pin)).pin, pin);
   assert(/^\d{6}$/.test(pin)); assert(!disk.dump().includes(`"${pin}"`), 'ไม่เก็บ PIN เป็นข้อความธรรมดา');
-  assert((await A.add({ name: 'ซ้ำ', user: 'SomChai' })).error);
+  assert((await A.add({ name: 'ซ้ำ', user: 'SomChai' }, pin)).error);
   const id = A.list().find(u => u.user === 'somchai').id;
   A.logout();
   const B = tab();
-  assert.strictEqual(await B.login('SOMCHAI', pin, false), ''); assert(B.current().first);
-  assert.match(await B.changePin(null, pin), /ซ้ำกับ/); assert.match(await B.changePin(null, '4321'), /เรียง/);
-  assert.strictEqual(await B.changePin(null, '2468'), ''); assert(!B.current().first);
+  assert.strictEqual(await B.login('SOMCHAI', pin, false), ''); assert.strictEqual(B.current().user, 'somchai');
+  assert.match(await B.changePin(pin, pin), /ซ้ำกับ/); assert.match(await B.changePin(pin, '4321'), /เรียง/);
+  assert.strictEqual(await B.changePin(pin, '2468'), ''); assert(B.current());
 
   // ผู้ดูแลโคจัดการบัญชีไม่ได้
-  assert.deepStrictEqual(B.list(), []); assert((await B.add({ name: 'x', user: 'xxx' })).error); assert((await B.resetPin(id)).error); assert(B.update(id, { name: 'x', user: 'somchai', role: 'admin' }));
+  assert.deepStrictEqual(B.list(), []); assert((await B.add({ name: 'x', user: 'xxx' }, '2580')).error); assert((await B.resetPin(id)).error); assert(B.update(id, { name: 'x', user: 'somchai', role: 'admin' }));
 
   // ไม่จดจำ: หลุดเมื่อไม่ใช้งาน 30 นาที หรือปิดเบราว์เซอร์
   t += 29 * MIN; assert(B.touch()); t += 29 * MIN; assert(B.current()); assert(!tab().current()); t += 2 * MIN; assert(!B.touch()); assert(!B.current());
@@ -46,7 +47,7 @@ const MIN = 60e3, DAY = 864e5;
   assert(C.list().find(u => u.id === id).locked); assert.strictEqual(C.unlock(id), '');
   const D = tab(); assert.strictEqual(await D.login('somchai', '2468', false), ''); assert.strictEqual(C.revoke(id), ''); assert(!D.current());
   assert.strictEqual(await D.login('somchai', '2468', false), ''); assert.strictEqual(C.setOff(id, true), ''); assert(!D.current()); assert.match(await D.login('somchai', '2468', false), /ปิดใช้งาน/);
-  C.setOff(id, false); const r = await C.resetPin(id); assert.match(await D.login('somchai', '2468', false), /ไม่ถูกต้อง/); assert.strictEqual(await D.login('somchai', r.pin, false), ''); assert(D.current().first);
+  C.setOff(id, false); const r = await C.resetPin(id); assert.match(await D.login('somchai', '2468', false), /ไม่ถูกต้อง/); assert.strictEqual(await D.login('somchai', r.pin, false), ''); assert(D.current());
   const me = C.current().id; assert(C.setOff(me, true)); assert((await C.resetPin(me)).error); assert.strictEqual(C.update(me, { name: 'หัวหน้า', user: 'admin', role: 'keeper' }), ''); assert.strictEqual(C.current().role, 'admin');
   assert.match(await C.changePin('1111', '8642'), /PIN ปัจจุบัน/); assert.strictEqual(await C.changePin('2580', '8642'), ''); assert(C.current());
   console.log('auth: ผ่านทั้งหมด');

@@ -14,7 +14,7 @@ const Auth = (() => {
     const step = [...pin].slice(1).map((c, i) => (+c - +pin[i] + 10) % 10);
     return step.every(s => s === step[0]) && [0, 1, 9].includes(step[0]) ? 'ห้ามใช้เลขเรียงหรือเลขซ้ำ' : '';
   }
-  function tempPin() {
+  function newPin() {
     for (;;) {
       const n = crypto.getRandomValues(new Uint32Array(1))[0];
       const pin = String(n % 1e6).padStart(6, '0');
@@ -51,7 +51,7 @@ const Auth = (() => {
       return null;
     }
     const current = () => { const f = find(); return f ? f.u : null; };
-    const boss = () => { const u = current(); return u && !u.first && u.role === 'admin' ? u : null; };
+    const boss = () => { const u = current(); return u && u.role === 'admin' ? u : null; };
     function touch() { const f = find(); if (f && now() - f.s.last > 15e3) f.st.set({ ...f.s, last: now() }); return !!f; }
     function logout() { short.set(null); long.set(null); }
     function open(u, remember) { logout(); (remember ? long : short).set({ uid: u.id, epoch: u.epoch, last: now() }); }
@@ -88,26 +88,26 @@ const Auth = (() => {
     async function setup(d, pin) { // ผู้ดูแลระบบคนแรก ทำได้เฉพาะตอนยังไม่มีบัญชี
       const p = { ...clean(d), role: 'admin' }, err = profileError(read(), p) || pinError(pin); if (err) return err;
       const s = await secret(pin); if (read().users.length) return 'มีผู้ดูแลระบบอยู่แล้ว';
-      const u = { id: rand(8), ...p, ...s, first: false, off: false, epoch: 1 };
+      const u = { id: rand(8), ...p, ...s, off: false, epoch: 1 };
       data.set({ users: [u], miss: {} }); open(u, true); return '';
     }
     async function changePin(old, pin) {
       const me = current(); if (!me) return 'กรุณาเข้าสู่ระบบใหม่';
-      if (!me.first) { const r = await verify(me.user, old); if (!r.user) return r.locked ? failText(r) : `PIN ปัจจุบันไม่ถูกต้อง (เหลืออีก ${r.left} ครั้ง)`; }
+      const r = await verify(me.user, old); if (!r.user) return r.locked ? failText(r) : `PIN ปัจจุบันไม่ถูกต้อง (เหลืออีก ${r.left} ครั้ง)`;
       const err = pinError(pin); if (err) return err;
       if (await derive(pin, me.salt) === me.hash) return 'PIN ใหม่ต้องไม่ซ้ำกับ PIN เดิม';
       const s = await secret(pin), f = find(), a = read(), u = a.users.find(x => x.id === me.id);
       if (!f || !u || u.hash !== me.hash) return 'กรุณาเข้าสู่ระบบใหม่';
-      Object.assign(u, s, { first: false, epoch: u.epoch + 1 }); data.set(a); open(u, f.st === long); return ''; // เครื่องอื่นต้องล็อกอินใหม่
+      Object.assign(u, s, { epoch: u.epoch + 1 }); data.set(a); open(u, f.st === long); return ''; // เครื่องอื่นต้องล็อกอินใหม่
     }
 
     /* ---------- เฉพาะผู้ดูแลระบบ ---------- */
     const DENY = 'เฉพาะผู้ดูแลระบบ';
-    async function add(d) {
-      const p = clean(d), err = boss() ? profileError(read(), p) : DENY; if (err) return { error: err };
-      const pin = tempPin(), s = await secret(pin), a = read(), again = boss() ? profileError(a, p) : DENY; if (again) return { error: again };
+    async function add(d, pin) { // ผู้ดูแลระบบกำหนด PIN ให้ ผู้ใช้เข้าได้ทันทีโดยไม่ต้องตั้งใหม่
+      const p = clean(d), err = boss() ? profileError(read(), p) || pinError(pin) : DENY; if (err) return { error: err };
+      const s = await secret(pin), a = read(), again = boss() ? profileError(a, p) : DENY; if (again) return { error: again };
       delete a.miss[missKey(p.user)];
-      a.users.push({ id: rand(8), ...p, ...s, first: true, off: false, epoch: 1 }); data.set(a); return { pin };
+      a.users.push({ id: rand(8), ...p, ...s, off: false, epoch: 1 }); data.set(a); return { pin };
     }
     function change(id, fn) { // แก้บัญชีหนึ่งบัญชี คืนข้อความผิดพลาดหรือค่าว่าง
       const me = boss(); if (!me) return DENY;
@@ -124,16 +124,16 @@ const Auth = (() => {
     const unlock = id => change(id, (u, a) => { delete a.miss[missKey(u.user)]; });
     const revoke = id => change(id, u => { u.epoch++; });
     async function resetPin(id) {
-      const pin = tempPin(), s = await secret(pin);
-      const error = change(id, (u, a, me) => { if (id === me.id) return 'ใช้ปุ่มเปลี่ยน PIN ในหน้าโปรไฟล์'; Object.assign(u, s, { first: true, epoch: u.epoch + 1 }); delete a.miss[missKey(u.user)]; });
+      const pin = newPin(), s = await secret(pin);
+      const error = change(id, (u, a, me) => { if (id === me.id) return 'ใช้ปุ่มเปลี่ยน PIN ในหน้าโปรไฟล์'; Object.assign(u, s, { epoch: u.epoch + 1 }); delete a.miss[missKey(u.user)]; });
       return error ? { error } : { pin };
     }
-    const pub = (u, a) => ({ id: u.id, name: u.name, user: u.user, pos: u.pos, role: u.role, first: u.first, off: u.off, locked: lockLeft(a, u.user) });
+    const pub = (u, a) => ({ id: u.id, name: u.name, user: u.user, pos: u.pos, role: u.role, off: u.off, locked: lockLeft(a, u.user) });
     const list = () => { const a = read(); return boss() ? a.users.map(u => pub(u, a)) : []; };
     const nameOf = id => { const u = read().users.find(x => x.id === id); return u ? u.name : ''; };
 
     return { empty: () => !read().users.length, current: () => { const u = current(); return u && pub(u, read()); }, touch, login, logout, setup, changePin, add, update, setOff, unlock, revoke, resetPin, list, nameOf };
   }
-  return { create, pinError, tempPin, ROLES, KEYS: [KEY, SES] };
+  return { create, pinError, newPin, ROLES, KEYS: [KEY, SES] };
 })();
 if (typeof module !== 'undefined') module.exports = Auth;
