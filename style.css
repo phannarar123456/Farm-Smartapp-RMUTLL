@@ -98,3 +98,8 @@ main>h1{margin-bottom:14px}.card>.info{margin-top:0}
 .seg.four button .il{flex-direction:column;gap:0;font-size:13px}.ulist>*+*{margin-top:12px}.urow{width:100%;text-align:left}.urow strong,.urow small{display:block;overflow-wrap:anywhere}.urow.off .ico,.urow.off .grow{opacity:.6}
 .newpin{text-align:center}.newpin .big{letter-spacing:.15em}
 .role{grid-template-columns:1fr 1fr}input.vh{width:1px;min-height:0;margin:0;padding:0;border:0}.pic:has(:checked){background:var(--lime);border-color:var(--green);font-weight:600}.pic:has(:focus-visible){outline:3px solid #0a6fd6;outline-offset:2px}
+
+/* บันทึกรีดนม */
+.lines>.mrow{display:grid;grid-template-columns:minmax(0,1fr) 92px 92px;gap:6px 10px}.mrow input{margin:0;padding:8px;text-align:center;font-weight:600}.mrow strong,.mrow>span>small{display:block;overflow-wrap:anywhere}.mrow b.il{justify-content:center}
+.mcost{grid-column:1/-1;display:flex;justify-content:flex-end;gap:16px;font-size:14px}.mcost:empty{display:none}#mDate{flex:1}.round:disabled{opacity:.4}
+@media(min-width:960px){main:has(#milkSum)>*{max-width:620px;margin-inline:auto}}

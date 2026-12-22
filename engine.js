@@ -123,6 +123,14 @@
     return t;
   }
 
-  const api = { INGREDIENTS, STATUS, STAGES, STRATEGIES, stageOf, fcm, standard, formulate, ration, warnings, herd };
+  // น้ำนมเฉลี่ยต่อวันจากบันทึก 7 วันล่าสุด (รวมวันนี้) นับเฉพาะวันที่มีครบทั้งเช้าและเย็น
+  // log: [{ cow, d: 'YYYY-MM-DD', am, pm }] คืน null เมื่อไม่มีวันที่ครบ
+  function milkAverage(log, id, today) {
+    const [y, m, d] = today.split('-').map(Number), from = new Date(Date.UTC(y, m - 1, d - 6)).toISOString().slice(0, 10);
+    const l = log.filter(x => x.cow === id && x.d >= from && x.d <= today && x.am != null && x.pm != null && x.am + x.pm >= 0.1);
+    return l.length ? { days: l.length, kg: Math.round(l.reduce((a, x) => a + x.am + x.pm, 0) / l.length * 10) / 10 } : null;
+  }
+
+  const api = { milkAverage, INGREDIENTS, STATUS, STAGES, STRATEGIES, stageOf, fcm, standard, formulate, ration, warnings, herd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Feed = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -30,4 +30,8 @@ for (const c of [cow, { ...cow, milk: 15 }, { ...cow, status: 'dry' }, { ...cow,
 // ปิดกากถั่วเหลือง: ต้องไม่มีสูตรสำหรับน้ำนมสูง และไม่ล้ม
 assert.strictEqual(F.ration(cow, F.INGREDIENTS.map(i => i.id === 'soy' ? { ...i, on: false } : i), 'silage', F.STRATEGIES[0]).ok, false);
 assert.strictEqual(F.warnings({ ...cow, milk: 31 }, r).length, 1);
+// น้ำนมเฉลี่ยจากบันทึก: 7 วันล่าสุด เฉพาะวันที่ครบสองรอบ
+const log = [['a', '2026-03-02', 12, 10], ['a', '2026-02-24', 10, 8], ['a', '2026-02-23', 40, 40], ['a', '2026-03-01', 13, null], ['a', '2026-03-03', 40, 40], ['b', '2026-03-02', 5, 5], ['c', '2026-03-02', 0, 0]].map(([cow, d, am, pm]) => ({ cow, d, am, pm }));
+assert.deepStrictEqual(F.milkAverage(log, 'a', '2026-03-02'), { days: 2, kg: 20 });
+assert.strictEqual(F.milkAverage(log, 'c', '2026-03-02'), null);
 console.log('ผ่านทั้งหมด');

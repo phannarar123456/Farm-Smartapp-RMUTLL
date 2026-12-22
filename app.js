@@ -34,13 +34,14 @@ function sample() {
     const s = (i + k) % 4;
     return { id: g.id + k, name: 'ร้านตัวอย่าง ' + 'กขคง'[s], district: towns[s], ing: g.id, price: Math.round(g.price * factor[s] * 100) / 100 };
   }));
-  return { cows, suppliers, ings: F.INGREDIENTS.map(g => ({ ...g, months: g.months.slice() })), sel: 'N-014', strat: 'cheap', rough: 'silage', hStrat: 'cheap', hRough: 'silage' };
+  return { cows, suppliers, ings: F.INGREDIENTS.map(g => ({ ...g, months: g.months.slice() })), sel: 'N-014', log: [], strat: 'cheap', rough: 'silage', hStrat: 'cheap', hRough: 'silage' };
 }
 
 const store = k => { try { return window[k]; } catch { return null; } }; // เบราว์เซอร์อาจปิดที่เก็บข้อมูล
 let db, canSave = true;
 try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; }
 if (!db || !Array.isArray(db.cows) || !Array.isArray(db.ings) || !Array.isArray(db.suppliers)) db = sample();
+if (!Array.isArray(db.log)) db.log = []; // ข้อมูลที่บันทึกก่อนมีหน้ารีดนม
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
   catch { if (canSave) toast('เบราว์เซอร์ไม่ยอมให้บันทึก ข้อมูลจะหายเมื่อปิดหน้า'); canSave = false; }
@@ -56,13 +57,15 @@ const opts = (list, val) => list.map(o => `<option value="${esc(o.id)}"${o.id ==
 const rows = o => Object.entries(o).map(([id, name]) => ({ id, name }));
 const ing = id => db.ings.find(i => i.id === id), strat = id => F.STRATEGIES.find(s => s.id === id);
 const roughs = () => db.ings.filter(i => i.type === 'rough');
-const engineCow = c => ({ ...c, age: ageOf(c.birth) });
+const milkAvg = c => c.status === 'milking' ? F.milkAverage(db.log, c.id, iso(new Date())) : null;
+const milkOf = c => { const a = milkAvg(c); return a ? a.kg : c.milk; }; // ใช้น้ำนมจริงที่บันทึกก่อน ถ้าไม่มีจึงใช้ค่าในทะเบียน
+const engineCow = c => ({ ...c, age: ageOf(c.birth), milk: milkOf(c) });
 const herd = (cows = db.cows) => F.herd(cows.map(engineCow), db.ings, db.hRough, strat(db.hStrat));
 const NOFORMULA = 'ไม่มีสูตรที่ผ่านเกณฑ์ ลองเปิดวัตถุดิบเพิ่มหรือตรวจค่าโภชนะ';
 const ageText = a => a >= 24 ? `${Math.floor(a / 12)} ปี ${Math.floor(a % 12)} เดือน` : `${fmt(a, a % 1 ? 1 : 0)} เดือน`;
 
 function checkInput(el) { const ok = el.value !== '' && el.validity.valid; el.setAttribute('aria-invalid', !ok); return ok; }
-let trial = null, base = '', heads = 1, days = 30, cowQ = '', cowStage = '', feedTab = 'cal', calM = month(), supF = '', manTab = 'price', stdPick = 4, editId = null, draft = null;
+let trial = null, base = '', heads = 1, days = 30, cowQ = '', cowStage = '', feedTab = 'cal', calM = month(), supF = '', manTab = 'price', stdPick = 4, editId = null, draft = null, milkDay = iso(new Date());
 const I = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const topBar = (t, back, right = '<span></span>') => `<div class="top"><a class="round" href="#${back}" aria-label="กลับ">${I('back')}</a><h1>${t}</h1>${right}</div>`;
 const press = (act, list, val) => list.map(o => `<button type="button" data-act="${act}" data-v="${esc(o.id)}" id="${act}-${esc(o.id)}" aria-pressed="${String(o.id) === String(val)}">${esc(o.name)}</button>`).join('');
@@ -79,7 +82,7 @@ const TABLE = [['ลูกโค ต่ำกว่า 0.5 เดือน', '0.
 function loadTrial() {
   const c = db.cows.find(x => x.id === db.sel) || db.cows[0];
   db.sel = c ? c.id : null;
-  trial = c ? { status: c.status, age: Math.round(ageOf(c.birth) * 10) / 10, weight: c.weight, milk: c.milk || 15, fat: c.fat || 4 } : { status: 'milking', age: 48, weight: 500, milk: 15, fat: 4 };
+  trial = c ? { status: c.status, age: Math.round(ageOf(c.birth) * 10) / 10, weight: c.weight, milk: milkOf(c) || 15, fat: c.fat || 4 } : { status: 'milking', age: 48, weight: 500, milk: 15, fat: 4 };
   base = JSON.stringify(trial); heads = 1; days = 30;
 }
 const LIMIT = { age: [0, 300, 'อายุ'], weight: [20, 1200, 'น้ำหนัก'], milk: [0.1, 80, 'น้ำนม'], fat: [1, 10, 'ไขมันนม'] };
@@ -112,7 +115,7 @@ const auth = Auth.create(store('localStorage'), store('sessionStorage'));
 const me = () => auth.current(), isAdmin = () => { const u = me(); return !!u && !u.first && u.role === 'admin'; };
 const ADMIN_PAGES = ['manage', 'userform'];
 const ADMIN_ACTS = ['cell', 'mtab', 'useprice', 'delsup', 'reset', 'uedit', 'unew', 'uoff', 'ureset', 'uunlock', 'urevoke', 'pinok'];
-const mine = () => { const u = me(); return u.role === 'admin' ? db.cows : db.cows.filter(c => c.by === u.id || c.ed === u.id); }; // ผู้ดูแลโคเห็นรายงานเฉพาะโคที่ตนบันทึก
+const mine = () => { const u = me(); return u.role === 'admin' ? db.cows : db.cows.filter(c => c.by === u.id || c.ed === u.id || db.log.some(x => x.cow === c.id && x.by === u.id)); }; // ผู้ดูแลโคเห็นรายงานเฉพาะโคที่ตนบันทึก
 let editUser = null, newPin = null, busy = false, who = '';
 const ART = `<svg class="art" viewBox="0 0 320 300" role="img" aria-label="โคนม"><circle cx="160" cy="150" r="140" fill="#ddf3c7"/><circle cx="160" cy="150" r="110" fill="#f3fbea"/>
     <g stroke="#1c502d" stroke-width="5" stroke-linejoin="round"><path d="M112 82C92 70 88 50 96 36c8 18 20 28 34 34zM208 82c20-12 24-32 16-46-8 18-20 28-34 34z" fill="#b0cf5e"/><path d="M92 108c-24-6-44 4-48 22 18 12 40 10 52-2zM228 108c24-6 44 4 48 22-18 12-40 10-52-2z" fill="#74e4a9"/>
@@ -153,7 +156,7 @@ const PAGES = {
     return `<h1>ฟาร์มโคนม</h1>
     <form class="search" id="homeSearch">${I('search')}<input id="hq" type="search" placeholder="ค้นหาโค" aria-label="ค้นหาเลขหูหรือชื่อโค" autocomplete="off"></form>
     <div class="cols"><div>
-    <div class="quick"><a href="#assess"><span>${I('check')}</span>สูตร</a><a href="#cows"><span>${S('milking', 40)}</span>โค</a><a href="#feeds"><span>${I('cal')}</span>ปฏิทิน</a><a href="#report"><span>${I('bars')}</span>ต้นทุน</a></div>
+    <div class="quick"><a href="#milk"><span>${I('pail')}</span>รีดนม</a><a href="#cows"><span>${S('milking', 40)}</span>โค</a><a href="#feeds"><span>${I('cal')}</span>ปฏิทิน</a><a href="#report"><span>${I('bars')}</span>ต้นทุน</a></div>
     ${t ? `<button class="card hero row" data-act="use" data-v="${esc(t.cow.id)}"><span class="face">${S(F.stageOf(t.cow), 64)}</span><span class="grow"><strong>${esc(t.cow.tag)} ${esc(t.cow.name)}</strong><span class="il">${I('warn')}${esc(shortW(issues(t)[0]))}</span></span>${I('go')}</button>` : db.cows.length ? `<div class="card hero row"><span class="face">${S('milking', 64)}</span><strong>${I('ok')} ปกติทุกตัว</strong></div>` : `<a class="card hero row" href="#cowform"><span class="face">${S('milking', 64)}</span><strong class="grow">เพิ่มโคตัวแรก</strong>${I('plus')}</a>`}
     <div class="card sum"><svg width="92" height="92" viewBox="0 0 84 84" role="img" aria-label="โคที่ไม่มีคำเตือน ${pct}%"><circle cx="42" cy="42" r="35" fill="none" stroke="#fbe9c8" stroke-width="9"/><circle cx="42" cy="42" r="35" fill="none" stroke="#1d7d55" stroke-width="9" pathLength="100" stroke-dasharray="${pct} 100" transform="rotate(-90 42 42)"/><use href="#s-heifer" x="22" y="22" width="40" height="40"/></svg>
       <div class="vals"><div class="ok">${I('ok')}<b>${good}</b><small>ปกติ</small></div><div class="wa">${I('warn')}<b>${bad.length}</b><small>ควรตรวจ</small></div>${isAdmin() ? `<div>${I('coin')}<b>${fmt(h.cost * 30, 0)}</b><small>฿/30 วัน</small></div>` : ''}</div></div></div>
@@ -171,13 +174,13 @@ const PAGES = {
   },
 
   cowform() {
-    const d = draft, num = (k, ic, t) => `<label>${lab(ic, t)}<input id="f-${k}" data-f="${k}" type="number" step="any" inputmode="decimal" value="${esc(d[k])}"></label>`;
+    const av = editId && milkOn(draft) ? milkAvg({ ...draft, id: editId }) : null, d = draft, num = (k, ic, t) => `<label>${lab(ic, t)}<input id="f-${k}" data-f="${k}" type="number" step="any" inputmode="decimal" value="${esc(d[k])}"></label>`;
     return `<form id="cowForm" class="narrow" novalidate>${topBar(editId ? 'แก้ไขโค' : 'เพิ่มโค', 'cows', editId ? `<button type="button" class="round bad" data-act="del" aria-label="ลบโคตัวนี้" title="ลบ">${I('trash')}</button>` : undefined)}
     <div class="stagepic" id="autoStage">${stageText()}</div>
     <div class="card" style="margin-block:16px">${statTiles('fstatus', d.status)}
     <div class="two"><label>${lab('tag', 'เลขหู')}<input id="f-tag" data-f="tag" maxlength="12" autocomplete="off" value="${esc(d.tag)}"></label><label>${lab('cow', 'ชื่อ')}<input id="f-name" data-f="name" maxlength="40" autocomplete="off" value="${esc(d.name)}"></label>
     <label>${lab('cal', 'วันเกิด')}<input id="f-birth" data-f="birth" type="date" max="${iso(new Date())}" value="${esc(d.birth)}"></label>${num('weight', 'weight', 'น้ำหนัก กก.')}
-    ${milkOn(d) ? num('milk', 'drop', 'นม กก./วัน') + num('fat', 'pct', 'ไขมันนม %') : ''}</div></div>
+    ${milkOn(d) ? num('milk', 'drop', 'นม กก./วัน') + num('fat', 'pct', 'ไขมันนม %') : ''}</div>${av ? `<p class="mute">ต้นทุนใช้น้ำนมจากบันทึก ${fmt(av.kg, 1)} กก./วัน แทนค่าในช่องนี้</p>` : ''}</div>
     ${editId && d.ed ? `<p class="mute il" style="margin-bottom:8px">${I('user')}บันทึกโดย ${esc(auth.nameOf(d.ed) || 'ไม่ทราบ')} ${new Date(d.at).toLocaleDateString('th-TH', { dateStyle: 'medium' })}</p>` : ''}<p class="err" id="fErr" role="alert"></p>
     <div class="two" style="margin-top:12px"><button class="ghost" value="save">${I('ok')}บันทึก</button><button class="cta" value="use">ดูสูตร${I('next')}</button></div></form>`;
   },
@@ -215,6 +218,16 @@ const PAGES = {
       <button class="ghost" data-act="gosup">${I('store')}เทียบราคา</button></div>` : (isAdmin() ? `<a class="card err row" href="#manage">${I('warn')}<span class="grow">${NOFORMULA}</span>${I('go')}</a>` : `<p class="card err">ไม่มีสูตรที่ผ่านเกณฑ์ กรุณาแจ้งผู้ดูแลระบบ</p>`) + '</div>'}</div>`;
   },
 
+  milk() {
+    const today = iso(new Date()), list = milkCows();
+    return `${topBar('บันทึกรีดนม', 'home')}
+    <div class="card row"><button class="round" id="mdprev" data-act="mday" data-v="-1" aria-label="วันก่อน">${I('back')}</button><input id="mDate" type="date" max="${today}" value="${milkDay}" aria-label="วันที่รีดนม" style="margin:0;text-align:center"><button class="round" id="mdnext" data-act="mday" data-v="1" aria-label="วันถัดไป"${milkDay >= today ? ' disabled' : ''}>${I('go')}</button></div>
+    <div class="card hero d" id="milkSum">${milkSum()}</div>
+    ${list.length ? `<div class="card lines"><div class="mrow nh"><span></span><b class="il">${I('sun')}เช้า</b><b class="il">${I('moon')}เย็น</b></div>${list.map(c => { const x = logOf(c.id) || {}, f = (k, t) => `<input id="m-${k}-${esc(c.id)}" data-milk="${esc(c.id)}" data-k2="${k}" type="number" min="0" max="60" step="any" inputmode="decimal" placeholder="กก." value="${x[k] ?? ''}" aria-label="น้ำนม${t} ${esc(c.tag)} กก.">`;
+      return `<div class="mrow"><span><strong>${esc(c.tag)}</strong><small>${esc(c.name)}</small></span>${f('am', 'เช้า')}${f('pm', 'เย็น')}<span class="mcost" id="mc-${esc(c.id)}">${milkCost(c)}</span></div>`; }).join('')}</div>` : `<a class="card row" href="#cowform">${S('milking', 48)}<span class="grow">ยังไม่มีโคที่กำลังรีดนม</span>${I('plus')}</a>`}
+    ${info('บันทึกให้อัตโนมัติ ถ้ารอบไหนไม่ได้รีดให้ใส่ 0<br>ต้นทุนต่อนม 1 กก. = ค่าอาหารต่อวัน ÷ น้ำนมที่รีดได้ในวันนั้น นับเฉพาะโคที่กรอกครบทั้งเช้าและเย็น วันย้อนหลังใช้สูตรและราคาปัจจุบัน จึงเป็นค่าประมาณ<br>หน้าสูตรและหน้าต้นทุนใช้น้ำนมเฉลี่ยจากบันทึก 7 วันล่าสุดแทนค่าในทะเบียน')}`;
+  },
+
   feeds() {
     const adm = isAdmin(), nm = (calM + 1) % 12, stock = db.ings.filter(g => g.months[calM] && !g.months[nm]), rare = db.ings.filter(g => !g.months[month()]);
     const head = `<h1>วัตถุดิบ</h1><div class="seg">${[['cal', 'cal', 'ปฏิทิน'], ['sup', 'store', 'ร้าน']].map(x => `<button data-act="ftab" data-v="${x[0]}" id="ftab-${x[0]}" aria-pressed="${feedTab === x[0]}">${lab(x[1], x[2])}</button>`).join('')}</div>`;
@@ -247,8 +260,8 @@ const PAGES = {
   profile() {
     const u = me(), adm = isAdmin(), milk = db.cows.filter(milkOn), item = (href, ic, t) => `<a class="card" href="#${href}">${I(ic)}${t}</a>`;
     return `<div class="narrow"><div class="card"><div class="row"><span class="ico">${I(adm ? 'shield' : 'user')}</span><div class="grow"><strong>${esc(u.name)}</strong><br><small>${esc(u.user)} · ${Auth.ROLES[u.role]}</small></div></div><div class="two"><a class="ghost" href="#newpin">${I('key')}เปลี่ยน PIN</a><button class="ghost bad" data-act="logout">${I('out')}ออกจากระบบ</button></div></div>
-    <div class="card hero" style="margin-top:16px"><div class="row"><span class="face">${S('milking', 64)}</span><div><strong>ฟาร์มโคนม</strong><br><small>มทร.ล้านนา ลำปาง</small></div></div><div class="vals"><div>${I('cow')}<b>${db.cows.length}</b><small>ตัว</small></div><div>${S('milking', 28)}<b>${milk.length}</b><small>รีดนม</small></div><div>${I('drop')}<b>${fmt(milk.reduce((a, c) => a + c.milk, 0), 1)}</b><small>กก./วัน</small></div></div></div>
-    <div class="menu">${item('report', 'bars', 'ต้นทุน')}${adm ? item('manage', 'db', 'จัดการระบบ') : ''}<button class="card" data-act="gosup">${I('store')}ร้าน</button>${item('basis', 'book', 'เกณฑ์')}${adm ? `<button class="card" data-act="reset">${I('reset')}คืนค่าตัวอย่าง</button>` : ''}</div>
+    <div class="card hero" style="margin-top:16px"><div class="row"><span class="face">${S('milking', 64)}</span><div><strong>ฟาร์มโคนม</strong><br><small>มทร.ล้านนา ลำปาง</small></div></div><div class="vals"><div>${I('cow')}<b>${db.cows.length}</b><small>ตัว</small></div><div>${S('milking', 28)}<b>${milk.length}</b><small>รีดนม</small></div><div>${I('drop')}<b>${fmt(milk.reduce((a, c) => a + milkOf(c), 0), 1)}</b><small>กก./วัน</small></div></div></div>
+    <div class="menu">${item('milk', 'pail', 'บันทึกรีดนม')}${item('report', 'bars', 'ต้นทุน')}${adm ? item('manage', 'db', 'จัดการระบบ') : ''}<button class="card" data-act="gosup">${I('store')}ร้าน</button>${item('basis', 'book', 'เกณฑ์')}${adm ? `<button class="card" data-act="reset">${I('reset')}คืนค่าตัวอย่าง</button>` : ''}</div>
     <footer style="margin-top:20px">ผู้จัดทำ นางสาวพรรณนารา พอใจ</footer>${info('ข้อมูลเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น' + (adm ? ' ปุ่มคืนค่าตัวอย่างจะแทนข้อมูลที่แก้ไว้ทั้งหมด ยกเว้นบัญชีผู้ใช้' : ''))}</div>`;
   },
 
@@ -283,6 +296,30 @@ const PAGES = {
     <div class="card"><h2>แหล่งอ้างอิง</h2><p>กรมปศุสัตว์. (2567). <a href="https://breeding.dld.go.th/images/Manual/2567/Manual_Dairycattle_67.pdf" target="_blank" rel="noopener">คู่มือปฏิบัติงานโคนม</a></p></div></div></div>`
 };
 
+/* ---------- รีดนม ---------- */
+const logOf = id => db.log.find(x => x.cow === id && x.d === milkDay), full = x => !!x && x.am != null && x.pm != null;
+const milkCows = () => db.cows.filter(c => milkOn(c) || logOf(c.id));
+const dayRation = c => F.ration(engineCow(c), db.ings, db.hRough, strat(db.hStrat));
+function milkCost(c) {
+  const x = logOf(c.id); if (!x) return '';
+  const t = (x.am || 0) + (x.pm || 0), r = full(x) && t > 0 && milkOn(c) ? dayRation(c) : null;
+  return `${lab('drop', fmt(t, 1) + ' กก.')}${r && r.ok ? lab('coin', fmt(r.cost / t) + ' ฿/กก.') : full(x) ? '' : `<small>รอ${x.am == null ? 'เช้า' : 'เย็น'}</small>`}`;
+}
+function milkSum() {
+  let kg = 0, paid = 0, cost = 0, n = 0; const list = milkCows();
+  list.forEach(c => { const x = logOf(c.id); if (!x) return; const t = (x.am || 0) + (x.pm || 0); kg += t; if (!full(x)) return; n++; if (!milkOn(c)) return; const r = dayRation(c); if (r.ok) { paid += t; cost += r.cost; } });
+  return `<div class="vals"><div>${I('drop')}<b>${fmt(kg, 1)}</b><small>กก.</small></div><div>${I('coin')}<b>${paid ? fmt(cost / paid) : '–'}</b><small>฿/นม 1 กก.</small></div><div>${I('ok')}<b>${n}/${list.length}</b><small>ตัวครบ</small></div></div>`;
+}
+function saveMilk(el) {
+  const id = el.dataset.milk, k = el.dataset.k2, v = el.value === '' ? null : +el.value; let x = logOf(id);
+  const bad = !el.validity.valid || (v || 0) + (x ? x[k === 'am' ? 'pm' : 'am'] || 0 : 0) > 80;
+  el.setAttribute('aria-invalid', bad); if (bad) return false;
+  if (!x) { if (v == null) return true; x = { cow: id, d: milkDay, am: null, pm: null }; db.log.push(x); }
+  x[k] = v; x.by = me().id; if (x.am == null && x.pm == null) db.log.splice(db.log.indexOf(x), 1);
+  trial = null; save(); $('milkSum').innerHTML = milkSum(); milkCows().forEach(c => { const e = $('mc-' + c.id); if (e) e.innerHTML = milkCost(c); });
+  return true;
+}
+
 function mixTile(g, kg, cost, pct) {
   return `<div class="mixt">${pct ? `<em>${fmt(pct, 1)}%</em>` : ''}${P(g.id, 52)}<span>${g.name}</span><b>${kg} กก.</b><small>${cost} ฿</small></div>`;
 }
@@ -311,9 +348,9 @@ function syncAssess() {
   const bad = badTrial(); if (!$('tStage')) return;
   Object.keys(LIMIT).forEach(k => $('t-' + k) && $('t-' + k).setAttribute('aria-invalid', bad.includes(k)));
   $('tErr').textContent = bad.map(k => `${LIMIT[k][2]}ต้องอยู่ระหว่าง ${LIMIT[k][0]}–${LIMIT[k][1]}`).join(', ');
-  const s = bad.length ? null : F.standard(trial), ch = JSON.stringify(trial) !== base;
+  const s = bad.length ? null : F.standard(trial), ch = JSON.stringify(trial) !== base, reg = db.cows.find(x => x.id === db.sel), av = reg && milkOn(trial) ? milkAvg(reg) : null;
   $('tStage').innerHTML = s ? `${S(s.stage, 48)}<span><b>${F.STAGES[s.stage]}</b><br>${lab('mix', fmt(s.kg) + ' กก./วัน')}</span><small>CP ≥${s.cp}%<br>TDN ≥${s.tdn}%</small>` : I('warn');
-  $('tNote').textContent = ch ? 'ทดลองอยู่ ทะเบียนไม่เปลี่ยน' : ''; $('tReset').style.visibility = ch ? 'visible' : 'hidden';
+  $('tNote').textContent = ch ? 'ทดลองอยู่ ทะเบียนไม่เปลี่ยน' : av ? `น้ำนมเฉลี่ยจากบันทึก ${av.days} วัน` : ''; $('tReset').style.visibility = ch ? 'visible' : 'hidden';
 }
 function startForm(id) {
   const c = db.cows.find(x => x.id === id); editId = c ? id : null;
@@ -365,6 +402,7 @@ const ACT = {
   result() { const b = badTrial(); if (b.length) $('t-' + b[0]).focus(); else go('result'); },
   heads(v) { heads = Math.max(1, Math.min(999, heads + +v)); return true; }, days(v) { days = +v; return true; },
   ftab(v) { feedTab = v; return true; }, gosup() { feedTab = 'sup'; go('feeds'); }, supf(v) { supF = v; return true; },
+  mday(v) { const [y, m, d] = milkDay.split('-').map(Number), n = iso(new Date(y, m - 1, d + +v)); if (n <= iso(new Date())) milkDay = n; return true; },
   mon(v) { calM = (calM + +v) % 12; return true; },
   cell(v, b) { const m = ing(v).months, i = +b.dataset.m; m[i] = !m[i]; save(); return true; },
   hstrat(v) { db.hStrat = v; save(); return true; }, hrough(v) { db.hRough = v; save(); return true; },
@@ -407,7 +445,8 @@ app.addEventListener('click', e => {
 app.addEventListener('input', e => {
   const el = e.target, d = el.dataset; if ('pin' in d) { el.value = el.value.replace(/\D/g, ''); return; }
   if (!alive() || d.k && !isAdmin()) return;
-  if (d.t) { trial[d.t] = el.value === '' ? '' : +el.value; syncAssess(); }
+  if (d.milk) saveMilk(el);
+  else if (d.t) { trial[d.t] = el.value === '' ? '' : +el.value; syncAssess(); }
   else if (d.f) { draft[d.f] = el.value; $('autoStage').innerHTML = stageText(); }
   else if (d.k === 'on') { ing(d.ing).on = el.checked; save(); }
   else if (d.k) { if (checkInput(el)) { ing(d.ing)[d.k] = +el.value; save(); } }
@@ -418,7 +457,10 @@ app.addEventListener('input', e => {
   }
 });
 app.addEventListener('change', e => {
-  const el = e.target, d = el.dataset; if (!d.k || d.k === 'on' || checkInput(el)) return;
+  const el = e.target, d = el.dataset;
+  if (el.id === 'mDate') { if (el.value && el.validity.valid) milkDay = el.value; draw(); $('mDate').focus({ preventScroll: true }); return; }
+  if (d.milk) { if (alive() && !saveMilk(el)) { const x = logOf(d.milk); el.value = x && x[d.k2] != null ? x[d.k2] : ''; el.setAttribute('aria-invalid', false); toast('น้ำนมต้องอยู่ระหว่าง 0–60 กก./รอบ และรวมไม่เกิน 80 กก./วัน จึงใช้ค่าเดิม'); } return; }
+  if (!d.k || d.k === 'on' || checkInput(el)) return;
   toast(`ค่าต้องอยู่ระหว่าง ${el.min}–${el.max} จึงใช้ค่าเดิม`); el.value = ing(d.ing)[d.k]; checkInput(el);
 });
 app.addEventListener('submit', e => {
@@ -433,13 +475,14 @@ app.addEventListener('submit', e => {
 });
 
 const NAV = [['home', 'home', 'หน้าหลัก'], ['cows', 'cow', 'โค'], ['assess', 'check', 'สูตร'], ['feeds', 'leaf', 'วัตถุดิบ'], ['profile', 'user', 'ฟาร์ม']];
-const PARENT = { cowform: 'cows', result: 'assess', report: 'profile', manage: 'profile', basis: 'profile', userform: 'profile', newpin: 'profile' };
+const PARENT = { milk: 'home', cowform: 'cows', result: 'assess', report: 'profile', manage: 'profile', basis: 'profile', userform: 'profile', newpin: 'profile' };
 let shown = '';
 function draw() {
   const u = me(), uid = u ? u.id : '';
   if (uid !== who) { who = uid; trial = null; draft = null; newPin = null; cowQ = ''; cowStage = ''; manTab = 'price'; $('toast').textContent = ''; } // เปลี่ยนคน ล้างของค้างและปุ่มเลิกทำ
   let id = location.hash.slice(1); if (!Object.hasOwn(PAGES, id)) id = 'home';
   if (!u) id = auth.empty() ? 'setup' : 'login'; else if (u.first) id = 'newpin'; else if (id === 'login' || id === 'setup' || ADMIN_PAGES.includes(id) && u.role !== 'admin') id = 'home';
+  if (id === 'milk' && shown !== 'milk') milkDay = iso(new Date());
   if (id !== 'manage' && id !== 'userform') newPin = null;
   if (id === 'cowform') { if (!draft) startForm(); } else { draft = null; editId = null; }
   app.innerHTML = PAGES[id]();
