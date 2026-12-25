@@ -34,4 +34,11 @@ assert.strictEqual(F.warnings({ ...cow, milk: 31 }, r).length, 1);
 const log = [['a', '2026-03-02', 12, 10], ['a', '2026-02-24', 10, 8], ['a', '2026-02-23', 40, 40], ['a', '2026-03-01', 13, null], ['a', '2026-03-03', 40, 40], ['b', '2026-03-02', 5, 5], ['c', '2026-03-02', 0, 0]].map(([cow, d, am, pm]) => ({ cow, d, am, pm }));
 assert.deepStrictEqual(F.milkAverage(log, 'a', '2026-03-02'), { days: 2, kg: 20 });
 assert.strictEqual(F.milkAverage(log, 'c', '2026-03-02'), null);
+// สัดส่วนรวมของ N-014 และแผนรายเดือน
+near(r.cpAll, (r.concShare * r.f.cp + (100 - r.concShare) * r.rough.cp) / 100, 1e-6);
+assert.deepStrictEqual(['corn', 'soy', 'ddgs', 'mineral', 'hay'].map(id => F.kindOf(F.INGREDIENTS.find(i => i.id === id))), ['พลังงาน', 'โปรตีน', 'โปรตีน', 'แร่ธาตุ', 'หยาบ']);
+const plan = F.seasonPlan(cow, F.INGREDIENTS, F.STRATEGIES[0]);
+assert.strictEqual(plan.length, 12);
+plan.forEach(p => { assert(p.r); [...p.r.items.map(x => x.ing), p.r.rough].forEach(i => assert(i.months[p.m] || p.stock.includes(i))); });
+assert.strictEqual(plan[11].stock.length, 0); assert(plan[6].stock.length > 0);
 console.log('ผ่านทั้งหมด');

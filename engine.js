@@ -91,7 +91,7 @@
     const concCost = std.kg * f.price, roughCost = roughKg * rough.price, cost = concCost + roughCost;
     const milk = std.stage === 'milking' ? cow.milk : 0;
     return { std, ok: true, f, items, rough, roughKg, roughCost, concCost, cost, dmi, totalDm,
-      concShare: concDm / totalDm * 100, dmPctBw: totalDm / cow.weight * 100,
+      concShare: concDm / totalDm * 100, cpAll: (concDm * f.cp + roughDm * rough.cp) / (concDm + roughDm), dmPctBw: totalDm / cow.weight * 100,
       milk, perMilk: milk > 0 ? cost / milk : null, perLactation: milk > 0 ? cost * 305 : null };
   }
 
@@ -131,6 +131,23 @@
     return l.length ? { days: l.length, kg: Math.round(l.reduce((a, x) => a + x.am + x.pm, 0) / l.length * 10) / 10 } : null;
   }
 
-  const api = { milkAverage, INGREDIENTS, STATUS, STAGES, STRATEGIES, stageOf, fcm, standard, formulate, ration, warnings, herd };
+  // กลุ่มวัตถุดิบ: CP ต่ำกว่า 20% ของวัตถุแห้งถือเป็นแหล่งพลังงาน (ข้อมูลภาคสนามข้อ 10)
+  const kindOf = i => i.type === 'rough' ? 'หยาบ' : i.type === 'fixed' ? 'แร่ธาตุ' : i.cp < 20 ? 'พลังงาน' : 'โปรตีน';
+
+  // สูตรถูกสุดของแต่ละเดือน ใช้ของที่หาง่ายก่อน ถ้าทำสูตรไม่ได้จึงใช้ของหายากและแจ้งว่าต้องตุน (stock)
+  function seasonPlan(cow, ings, strat) {
+    const cheapest = (list, m, easyRough) => {
+      const cache = {}, ok = i => i.months[m];
+      const rs = list.filter(i => i.type === 'rough' && (!easyRough || ok(i))).map(i => ration(cow, list, i.id, strat, cache)).filter(r => r.ok);
+      return rs.sort((a, b) => a.cost - b.cost)[0];
+    };
+    return Array.from({ length: 12 }, (_, m) => {
+      const easy = ings.map(i => i.type === 'conc' && !i.months[m] ? { ...i, on: false } : i);
+      const r = cheapest(easy, m, true) || cheapest(easy, m, false) || cheapest(ings, m, true) || cheapest(ings, m, false);
+      return r ? { m, r, stock: [...r.items.map(x => x.ing), r.rough].filter(i => !i.months[m]) } : { m, r: null, stock: [] };
+    });
+  }
+
+  const api = { kindOf, seasonPlan, milkAverage, INGREDIENTS, STATUS, STAGES, STRATEGIES, stageOf, fcm, standard, formulate, ration, warnings, herd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Feed = api;
 })(typeof window !== 'undefined' ? window : globalThis);
