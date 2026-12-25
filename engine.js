@@ -92,6 +92,7 @@
   function ration(cow, ings, roughId, strat, cache) {
     let std = standard(cow); const manualKg = std.kg, key = [std.cp, std.tdn, strat.id].join();
     let f = cache && cache[key];
+    if (strat.bag) f = { items: [{ ing: strat.bag, pct: 100 }], price: strat.bag.price, dm: strat.bag.dm, cp: strat.bag.cp, tdn: strat.bag.tdn }; // อาหารข้นสำเร็จรูป ไม่ต้องหาสูตร
     if (f === undefined) { f = formulate(ings, std, strat); if (cache) cache[key] = f; }
     if (!f) return { std, ok: false };
     if (strat.plan === 'ratio' && std.stage === 'milking') std = { ...std, kg: cow.weight * 0.03 * 0.4 / (f.dm / 100) };

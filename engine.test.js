@@ -67,6 +67,10 @@ const pick3 = { ...cheap, only: ['cassava', 'soy', 'palm'] }, p3 = F.ration(cow,
 assert(p3.ok); assert(p3.items.every(x => ['cassava', 'soy', 'palm', 'mineral'].includes(x.ing.id))); assert(p3.f.price >= one.f.price);
 const few = { ...cheap, only: ['cassava', 'corn'] }; assert(!F.ration(cow, F.INGREDIENTS, 'silage', few).ok);
 for (const only of [[], ['cassava', 'corn'], ['soy']]) { const add = F.unlock(cow, F.INGREDIENTS, { ...cheap, only }); assert(add.length); assert(F.ration(cow, F.INGREDIENTS, 'silage', { ...cheap, only: only.concat(add.map(i => i.id)) }).ok); }
+// อาหารข้นสำเร็จรูป: ปริมาณวัตถุแห้งเท่ากฎ 60:40 และคิดราคาจากกระสอบ
+const sack = { id: 'bag', name: 'x', type: 'conc', price: 14, dm: 88, cp: 18 / .88, tdn: 70 }, cc = {}, sb = F.ration({ ...cow, weight: 500 }, F.INGREDIENTS, 'silage', { ...cheap, plan: 'ratio', bag: sack }, cc);
+near(sb.std.kg, 6 / .88, 1e-9); near(sb.concCost, 6 / .88 * 14, 1e-9); near(sb.totalDm, 15, 1e-9); near(sb.concShare, 40, 1e-9); near(sb.cpAll, (6 * 18 / .88 + 9 * 8) / 15, 1e-9);
+assert.strictEqual(sb.items.length, 1); assert.deepStrictEqual(cc, {});
 // เช็กอาหารที่ให้จริง
 F.simplex([[-1, -1], [1, 0]], [-4, 3], [1, 2]).forEach((v, i) => near(v, [3, 1][i], 1e-9)); // x+y≥4, x≤3 ต่ำสุด x+2y
 assert.strictEqual(F.simplex([[1], [-1]], [1, -2], [1]), null);
