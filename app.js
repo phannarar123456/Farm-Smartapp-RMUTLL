@@ -34,7 +34,7 @@ function sample() {
     const s = (i + k) % 4;
     return { id: g.id + k, name: 'ร้านตัวอย่าง ' + 'กขคง'[s], district: towns[s], ing: g.id, price: Math.round(g.price * factor[s] * 100) / 100 };
   }));
-  return { cows, suppliers, ings: F.INGREDIENTS.map(g => ({ ...g, months: g.months.slice() })), sel: 'N-014', log: [], prices: [], milkPrice: null, plan: 'ratio', strat: 'cheap', rough: 'silage', hStrat: 'cheap', hRough: 'silage' };
+  return { cows, suppliers, ings: F.INGREDIENTS.map(g => ({ ...g, months: g.months.slice() })), sel: 'N-014', log: [], prices: [], milkPrice: null, fed: {}, bag: { cp: 16, price: '' }, plan: 'ratio', strat: 'cheap', rough: 'silage', hStrat: 'cheap', hRough: 'silage' };
 }
 
 const store = k => { try { return window[k]; } catch { return null; } }; // เบราว์เซอร์อาจปิดที่เก็บข้อมูล
@@ -44,6 +44,8 @@ if (!db || !Array.isArray(db.cows) || !Array.isArray(db.ings) || !Array.isArray(
 if (!Array.isArray(db.log)) db.log = []; // ข้อมูลที่บันทึกก่อนมีหน้ารีดนม
 if (!Array.isArray(db.prices)) db.prices = [];
 if (!(db.milkPrice > 0)) db.milkPrice = null;
+if (!db.fed || typeof db.fed !== 'object') db.fed = {}; // อาหารที่ให้จริงของโคแต่ละตัว { รหัสโค: { วัตถุดิบ: กก./วัน } }
+if (!db.bag || typeof db.bag !== 'object') db.bag = { cp: 16, price: '' };
 if (db.plan !== 'manual' && db.plan !== 'low') db.plan = 'ratio'; // ratio = หยาบ 60 : ข้น 40, manual = ตามน้ำนมจากคู่มือ, low = 60:40 แบบกินหญ้าเองและเสริมหยาบถูกสุด
 // ประวัติราคา: หนึ่งค่าต่อวัตถุดิบต่อวัน เริ่มเก็บจากราคาปัจจุบัน
 const pxOf = id => db.prices.filter(p => p.ing === id).sort((a, b) => a.d < b.d ? -1 : 1);
@@ -77,6 +79,7 @@ const herd = (cows = db.cows) => F.herd(cows.map(engineCow), db.ings, db.hRough,
 const NOFORMULA = 'ไม่มีสูตรที่ผ่านเกณฑ์ ลองเปิดวัตถุดิบเพิ่มหรือตรวจค่าโภชนะ';
 const ageText = a => a >= 24 ? `${Math.floor(a / 12)} ปี ${Math.floor(a % 12)} เดือน` : `${fmt(a, a % 1 ? 1 : 0)} เดือน`;
 
+const checkFed = el => { const ok = el.validity.valid; el.setAttribute('aria-invalid', !ok); return ok; };
 function checkInput(el) { const ok = el.value !== '' && el.validity.valid; el.setAttribute('aria-invalid', !ok); return ok; }
 let trial = null, base = '', heads = 1, days = 30, cowQ = '', cowStage = '', feedTab = 'cal', calM = month(), supF = '', pxSel = 'napier', pxDays = 90, manTab = 'price', stdPick = 4, editId = null, draft = null, milkDay = iso(new Date());
 const I = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
@@ -128,6 +131,36 @@ const grazePct = () => fmt(F.grazeShare(month()) * 100, 0);
 // แบบทุนต่ำเลือกอาหารหยาบให้เอง จึงแสดงผลแทนปุ่มเลือก
 const roughPick = (act, val) => { if (!isLow()) return roughTiles(act, val); const g = ing(F.cheapRough(db.ings, month())); return `<div class="rough">${P(g.id, 56)}<span class="grow">เสริม${g.name}<br><small>ถูกสุดเดือนนี้ ลูกโคใช้${ing(val).name}</small></span><b>${fmt(g.price)} ฿/กก.</b></div>`; };
 const NOTE = { stratAll: F.STRATEGIES.map(s => `<b>${s.name}</b> ${s.note}`).join('<br>') };
+
+/* ---------- เช็กอาหารที่ให้จริง ---------- */
+// ฉลากกระสอบบอกโปรตีนต่อน้ำหนักที่ตัก จึงแปลงเป็นต่อวัตถุแห้ง (สมมติ DM 88% TDN 70%)
+const GRAZE = { id: 'grass', name: 'หญ้าในแปลง', type: 'rough', price: 0, dm: 25, cp: 8, tdn: 55, fixed: true };
+const bagIng = () => ({ id: 'bag', name: 'อาหารข้นกระสอบ', type: 'conc', price: +db.bag.price || 0, dm: 88, cp: +db.bag.cp / 0.88, tdn: 70 });
+const fedIngs = () => [GRAZE, ...roughs(), bagIng(), ...db.ings.filter(g => g.type !== 'rough')];
+const FP = (id, size = 48) => id === 'bag' ? `<span class="bagpic" style="width:${size}px;height:${size}px">${I('bag')}</span>` : P(id === 'grass' ? 'napier' : id, size);
+const fedOf = id => db.fed[id] || (db.fed[id] = {});
+const fedCow = () => db.cows.find(c => c.id === db.sel) || db.cows[0];
+const fedList = id => { const f = fedOf(id); return fedIngs().filter(g => g.id in f).map(ing => ({ ing, kg: +f[ing.id] || 0 })); };
+const REASON = i => i.type === 'rough' ? ['leaf', 'อาหารหยาบ'] : F.kindOf(i) === 'พลังงาน' ? ['sun', 'พลังงาน'] : ['shield', 'โปรตีน'];
+function fedOut() {
+  const c = fedCow(), list = fedList(c.id), r = F.advise(engineCow(c), list, db.ings, month());
+  if (!r) return `<div class="card row">${I('info')}<span>ลูกโคต่ำกว่า 3 เดือนกินนมเป็นหลัก หน้านี้ยังไม่รองรับ</span></div>`;
+  if (!list.some(x => x.kg > 0)) return `<div class="card row">${I('check')}<span>ติ๊กอาหารที่ให้ แล้วใส่ กก./วัน</span></div>`;
+  const { need: n, sum: s, state: st, plan: p } = r, m = milkOn(c), rough = s.dm ? s.rough / s.dm * 100 : 0;
+  const say = [st.energy && 'พลังงาน', st.protein && 'โปรตีน'].filter(Boolean), rest = [st.less && 'กินยังไม่อิ่ม', st.more && 'ให้มากเกินที่กินได้', st.acid && 'อาหารข้นมากไป เสี่ยงกรดในกระเพาะ'].filter(Boolean);
+  const bar = (ic, t, v, need, bad) => `<div class="barrow"><span class="ico${bad ? ' low' : ''}">${I(bad ? 'warn' : ic)}</span><div class="grow"><div class="between"><span>${t}</span><b>${fmt(v / need * 100, 0)}%</b></div>${meter(v / need * 100)}<small>ได้ ${fmt(v, need < 5 ? 2 : 1)} จาก ${fmt(need, need < 5 ? 2 : 1)} กก.</small></div></div>`;
+  const f = fedOf(c.id), noBag = 'bag' in f && !(+db.bag.price > 0), row = (g, big, sub, end = '') => `<div class="rough">${FP(g.id, 52)}<span class="grow">${big}<br><small>${sub}</small></span>${end}</div>`;
+  return `<div class="card hero row"><span class="face">${I(r.ok ? 'ok' : 'warn')}</span><div class="grow"><strong>${r.ok ? 'พอแล้ว' : say.length ? 'ควรเพิ่ม' + say.join('และ') : rest[0]}</strong>${say.length && rest.length ? `<br>${rest.join('<br>')}` : ''}</div></div>
+    <div class="card">${bar('sun', 'พลังงาน (TDN)', s.tdn, n.tdn, st.energy)}${bar('shield', 'โปรตีน (CP)', s.cp, n.cp, st.protein)}${bar('bag', 'ปริมาณที่กิน (วัตถุแห้ง)', s.dm, n.dmi, st.less || st.more)}
+      <div class="between"><span class="il">${I('leaf')}หยาบ <b>${fmt(rough, 0)}%</b></span><span class="il">${I('mix')}ข้น <b>${fmt(100 - rough, 0)}%</b></span></div>
+      <div class="total"><span class="il">${I('coin')}ต่อวัน</span><b>${fmt(s.cost)} ฿</b></div>${m && !noBag ? `<p class="mute">${fmt(s.cost / milkOf(c))} ฿ ต่อนม 1 กก.</p>` : ''}${noBag ? `<p class="il short">${I('warn')}ยังไม่รวมราคากระสอบ</p>` : ''}
+      ${info('คิดเป็นวัตถุแห้ง คือไม่นับน้ำในอาหาร พอ = ได้ตั้งแต่ 97% ของที่ต้องการ<br>ความต้องการของโครีดนมคิดจากน้ำหนักตัวและน้ำนม ดูวิธีคิดที่หน้าเกณฑ์ เป็นค่าประมาณ รอผู้เชี่ยวชาญยืนยัน')}</div>
+    ${'bag' in f || +f.mineral > 0 ? '' : `<div class="alert rare">${I('warn')}<b>ยังไม่มีแร่ธาตุ</b>${P('mineral', 36)}</div>`}
+    ${r.ok ? '' : p ? `<div class="card"><h2>${lab('bulb', 'แนะนำ')}</h2>${p.cuts.map(x => row(x.ing, `${x.left ? 'ลด' : 'งด'}${x.ing.name} <b>−${fmt(x.kg, 1)} กก.</b>`, x.left ? `เหลือ ${fmt(x.left, 1)} กก./วัน` : 'เปลี่ยนเป็นอย่างอื่น')).join('')}${p.add.map(x => { const [ic, t] = REASON(x.ing); return row(x.ing, `เพิ่ม${x.ing.name} <b>+${fmt(x.kg, 1)} กก.</b>`, `${lab(ic, t)}<br>มื้อละ ${fmt(x.kg / 2, 1)} กก.${x.ing.months[month()] ? '' : ' · หายากเดือนนี้'}`, `<b>${fmt(x.kg * x.ing.price, 0)} ฿</b>`); }).join('')}
+      <div class="total"><span class="il">${I('coin')}รวมใหม่</span><b>${fmt(p.after.cost)} ฿</b></div>
+      <button class="cta" id="fedApply" data-act="fedapply">ใส่ให้เลย${I('ok')}</button>${info('เลือกของราคาถูกที่เติมแล้วครบ ใช้ของที่หาง่ายเดือนนี้ก่อน ถ้าวัวกินเต็มที่แล้วจึงแนะนำให้ลดของเดิมบางอย่าง ควรค่อย ๆ เปลี่ยนอาหาร ไม่เปลี่ยนทันที')}</div>`
+      : `<div class="card err">${m && n.tdn / n.dmi > 0.72 ? 'น้ำนมสูงมาก วัตถุดิบในระบบให้พลังงานไม่พอในปริมาณที่กินได้ ควรปรึกษาผู้เชี่ยวชาญ' : 'ปรับจากของที่ให้อยู่ไม่ได้ ลองดูสูตรเต็ม'}</div><button class="ghost" data-act="use" data-v="${esc(c.id)}">${I('mix')}ดูสูตรเต็ม</button>`}`;
+}
 
 /* ---------- ผู้ใช้และสิทธิ์ ---------- */
 const auth = Auth.create(store('localStorage'), store('sessionStorage'));
@@ -211,7 +244,7 @@ const PAGES = {
     <div class="two">${f('weight', 'weight', 'น้ำหนัก กก.')}${f('age', 'cal', 'อายุ เดือน')}${milkOn(trial) ? f('milk', 'drop', 'นม กก./วัน') + f('fat', 'pct', 'ไขมันนม %') : ''}</div><p class="err" id="tErr" role="alert"></p></div>
     <div class="card" style="margin-top:16px"><h2>${lab('leaf', 'อาหารหยาบ')}</h2>${F.stageOf(trial) === 'calf' ? roughTiles('rough', db.rough) : roughPick('rough', db.rough)}</div>
     <div class="need" id="tStage"></div><p class="mute" id="tNote" style="text-align:center"></p>
-    <button class="cta" style="margin-top:12px" data-act="result">ดูสูตร${I('next')}</button></div>`;
+    <button class="cta" style="margin-top:12px" data-act="result">ดูสูตร${I('next')}</button><a class="ghost" id="toCheck" style="margin-top:12px" href="#check">${I('check')}เช็กอาหารที่ให้อยู่</a></div>`;
   },
 
   result() {
@@ -236,6 +269,19 @@ const PAGES = {
       <div class="total deep"><span>${I('coin')}</span><b id="sumCost">${fmt(r.cost * heads * days, 0)} ฿</b></div>
       ${m ? `<div class="vals"><div>${I('drop')}<b>${fmt(r.perMilk)} ฿</b><small>ต่อนม 1 กก.</small></div><div>${I('cal')}<b>${fmt(r.perLactation, 0)} ฿</b><small>รอบ 305 วัน</small></div></div>${info('ต้นทุนต่อรอบ 305 วันต่อตัว ยังไม่ปรับตามน้ำนมที่ลดลงช่วงปลายรอบ')}` : ''}</div>
       <button class="ghost" data-act="gosup">${I('store')}เทียบราคา</button></div>` : (isAdmin() ? `<a class="card err row" href="#manage">${I('warn')}<span class="grow">${NOFORMULA}</span>${I('go')}</a>` : `<p class="card err">ไม่มีสูตรที่ผ่านเกณฑ์ กรุณาแจ้งผู้ดูแลระบบ</p>`) + '</div>'}</div>`;
+  },
+
+  check() {
+    const c = fedCow(); if (!c) return `${topBar('เช็กอาหาร', 'assess')}<a class="card row" href="#cowform">${S('milking', 48)}<span class="grow">เพิ่มโคก่อน</span>${I('plus')}</a>`;
+    const f = fedOf(c.id), m = milkOn(c), tile = g => `<button type="button" class="pic" data-act="fed" data-v="${g.id}" id="fed-${g.id}" aria-pressed="${g.id in f}">${FP(g.id)}<span>${{ napier: 'เนเปียร์', bag: 'ข้นกระสอบ', mineral: 'แร่ธาตุ' }[g.id] || g.name}</span></button>`, all = fedIngs();
+    return `${topBar('เช็กอาหาร', 'assess', Object.keys(f).length ? `<button class="round" id="fedClear" data-act="fedclear" aria-label="ล้างรายการ" title="ล้างรายการ">${I('reset')}</button>` : undefined)}
+    <div class="cols"><div><div class="card"><select id="cCow" aria-label="เลือกโค" style="margin:0">${opts(db.cows.map(x => ({ id: x.id, name: `${x.tag} ${x.name}` })), c.id)}</select>
+      <div class="meta">${val('weight', fmt(c.weight, 0) + ' กก.', 'น้ำหนัก')}${m ? val('drop', fmt(milkOf(c), 1) + ' กก.', 'น้ำนมต่อวัน') : `<div>${F.STAGES[F.stageOf(engineCow(c))]}</div>`}</div></div>
+      <div class="card"><h2>${lab('leaf', 'อาหารหยาบ')}</h2><div class="pics">${all.filter(g => g.type === 'rough').map(tile).join('')}</div><h2>${lab('mix', 'อาหารข้น')}</h2><div class="pics">${all.filter(g => g.type !== 'rough').map(tile).join('')}</div></div>
+      ${Object.keys(f).length ? `<div class="card lines">${all.filter(g => g.id in f).map(g => `<div>${FP(g.id, 40)}<label class="grow" for="fk-${g.id}">${g.name}<br><small>กก./วัน${g.id === 'grass' ? ' โดยประมาณ' : ''}</small></label><span class="num"><input id="fk-${g.id}" data-fed="${g.id}" type="number" min="0" max="150" step="any" inputmode="decimal" placeholder="กก." value="${f[g.id]}"></span></div>`).join('')}
+        ${'bag' in f ? `<div class="two bagset"><label>${lab('shield', 'โปรตีนข้างถุง %')}<input id="bagCp" data-bag="cp" type="number" min="5" max="45" step="any" inputmode="decimal" value="${db.bag.cp}"></label><label>${lab('coin', 'บาท/กก.')}<input id="bagPrice" data-bag="price" type="number" min="0.01" max="1000" step="any" inputmode="decimal" placeholder="ใส่ราคา" value="${db.bag.price}"></label></div>` : ''}</div>` : ''}
+      ${info('ใส่น้ำหนักที่ตักให้จริงต่อตัวต่อวัน รวมทุกมื้อ<br>หญ้าในแปลงชั่งไม่ได้ ระบบใส่ค่าประมาณให้ แก้ได้<br>อาหารข้นกระสอบใช้โปรตีนตามข้างถุง และสมมติพลังงาน TDN 70%')}</div>
+    <div id="fedOut">${fedOut()}</div></div>`;
   },
 
   milk() {
@@ -285,7 +331,7 @@ const PAGES = {
     const u = me(), adm = isAdmin(), milk = db.cows.filter(milkOn), item = (href, ic, t) => `<a class="card" href="#${href}">${I(ic)}${t}</a>`;
     return `<div class="narrow"><div class="card"><div class="row"><span class="ico">${I(adm ? 'shield' : 'user')}</span><div class="grow"><strong>${esc(u.name)}</strong><br><small>${esc(u.user)} · ${Auth.ROLES[u.role]}</small></div></div><div class="two"><a class="ghost" href="#newpin">${I('key')}เปลี่ยน PIN</a><button class="ghost bad" data-act="logout">${I('out')}ออกจากระบบ</button></div></div>
     <div class="card hero" style="margin-top:16px"><div class="row"><span class="face">${S('milking', 64)}</span><div><strong>ฟาร์มโคนม</strong><br><small>มทร.ล้านนา ลำปาง</small></div></div><div class="vals"><div>${I('cow')}<b>${db.cows.length}</b><small>ตัว</small></div><div>${S('milking', 28)}<b>${milk.length}</b><small>รีดนม</small></div><div>${I('drop')}<b>${fmt(milk.reduce((a, c) => a + milkOf(c), 0), 1)}</b><small>กก./วัน</small></div></div></div>
-    <div class="menu">${item('milk', 'pail', 'บันทึกรีดนม')}${item('report', 'bars', 'ต้นทุน')}${adm ? item('manage', 'db', 'จัดการระบบ') : ''}<button class="card" data-act="gosup">${I('store')}ร้าน</button>${item('basis', 'book', 'เกณฑ์')}${adm ? `<button class="card" data-act="reset">${I('reset')}คืนค่าตัวอย่าง</button>` : ''}</div>
+    <div class="menu">${item('milk', 'pail', 'บันทึกรีดนม')}${item('check', 'check', 'เช็กอาหาร')}${item('report', 'bars', 'ต้นทุน')}${adm ? item('manage', 'db', 'จัดการระบบ') : ''}<button class="card" data-act="gosup">${I('store')}ร้าน</button>${item('basis', 'book', 'เกณฑ์')}${adm ? `<button class="card" data-act="reset">${I('reset')}คืนค่าตัวอย่าง</button>` : ''}</div>
     <footer style="margin-top:20px">ผู้จัดทำ นางสาวพรรณนารา พอใจ</footer>${info('ข้อมูลเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น' + (adm ? ' ปุ่มคืนค่าตัวอย่างจะแทนข้อมูลที่แก้ไว้ทั้งหมด ยกเว้นบัญชีผู้ใช้' : ''))}</div>`;
   },
 
@@ -316,9 +362,9 @@ const PAGES = {
   },
 
   basis: () => `${topBar('เกณฑ์และแหล่งอ้างอิง', 'profile')}<div class="cols"><div><div class="card"><h2>อาหารข้นตามระยะโค</h2><table class="t"><thead><tr><th>ระยะ</th><th>กก./วัน</th><th>CP ขั้นต่ำ</th><th>TDN ขั้นต่ำ</th></tr></thead><tbody>${TABLE.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}%</td><td>${r[3]}%</td></tr>`).join('')}</tbody></table><small>CP และ TDN คิดเป็นร้อยละของวัตถุแห้ง</small></div></div>
-    <div><div class="card"><h2>วิธีคำนวณ</h2><p><b>FCM 4%</b><br>0.4 × น้ำนม + 15 × (น้ำนม × ไขมันนม% ÷ 100)</p><p><b>วัตถุแห้งที่กิน (DMI)</b><br>น้ำหนักตัว × 3%</p><p><b>แบบหยาบ 60 : ข้น 40 (ข้อมูลภาคสนาม)</b><br>โครีดนมได้อาหารข้น 40% และอาหารหยาบ 60% ของ DMI ส่วนแบบตามน้ำนมใช้ปริมาณในตาราง เกณฑ์ CP และ TDN ของอาหารข้นเหมือนกันทั้งสองแบบ</p><p><b>แบบทุนต่ำ กินหญ้าเอง</b><br>อาหารข้นเท่าแบบ 60:40 อาหารหยาบส่วนหนึ่งวัวแทะเล็มเอง (มิ.ย.–พ.ย. 50% ธ.ค.–พ.ค. 25%) คิด 0 บาท ที่เหลือเสริมด้วยอาหารหยาบที่ถูกที่สุดต่อวัตถุแห้งในเดือนนั้น ไม่ใช้กับลูกโค</p><p><b>วัตถุแห้งอาหารหยาบ</b><br>DMI − วัตถุแห้งอาหารข้น − วัตถุแห้งจากนม ไม่ต่ำกว่า 40% ของ DMI ในโครีดนม และ 0.1 กก. ในระยะอื่น วัตถุแห้งจากนมคิด 0.5 กก./วัน เฉพาะลูกโคต่ำกว่า 3 เดือน</p><p><b>การหาสูตร</b><br>แร่ธาตุคงที่ 2% ส่วนที่เหลือแบ่งทีละ 5% ของส่วนนี้ ตัดสูตรที่เกินเพดาน แล้วเลือกสูตรถูกที่สุดที่ผ่าน CP และ TDN ขั้นต่ำ โดย CP เกินเกณฑ์ไม่เกิน 5 จุด</p></div>
-    <div class="card"><h2>รอผู้เชี่ยวชาญยืนยัน</h2><ul><li>ค่าโภชนะและเพดานการใช้วัตถุดิบแต่ละชนิด</li><li>การคิดเกณฑ์ CP และ TDN ต่อวัตถุแห้ง</li><li>TDN 65% ของโคแห้งนม (คู่มือระบุเพียงต่ำกว่า 70%)</li><li>อาหารหยาบขั้นต่ำ 40% ของ DMI ในโครีดนม</li><li>การใช้ค่ากลางของช่วงปริมาณอาหารข้นในคู่มือ</li><li>การใช้ FCM แทนน้ำนมจริงในการคำนวณอาหารข้น</li><li>เกณฑ์เตือนอาหารข้นเกิน 55%</li><li>สัดส่วนหญ้าที่แทะเล็มเอง และค่าโภชนะของหญ้าในแปลง (สมมติ DM 25% CP 8%)</li></ul></div>
-    <div class="card"><h2>แหล่งอ้างอิง</h2><p>กรมปศุสัตว์. (2567). <a href="https://breeding.dld.go.th/images/Manual/2567/Manual_Dairycattle_67.pdf" target="_blank" rel="noopener">คู่มือปฏิบัติงานโคนม</a></p></div></div></div>`
+    <div><div class="card"><h2>วิธีคำนวณ</h2><p><b>FCM 4%</b><br>0.4 × น้ำนม + 15 × (น้ำนม × ไขมันนม% ÷ 100)</p><p><b>วัตถุแห้งที่กิน (DMI)</b><br>น้ำหนักตัว × 3%</p><p><b>แบบหยาบ 60 : ข้น 40 (ข้อมูลภาคสนาม)</b><br>โครีดนมได้อาหารข้น 40% และอาหารหยาบ 60% ของ DMI ส่วนแบบตามน้ำนมใช้ปริมาณในตาราง เกณฑ์ CP และ TDN ของอาหารข้นเหมือนกันทั้งสองแบบ</p><p><b>แบบทุนต่ำ กินหญ้าเอง</b><br>อาหารข้นเท่าแบบ 60:40 อาหารหยาบส่วนหนึ่งวัวแทะเล็มเอง (มิ.ย.–พ.ย. 50% ธ.ค.–พ.ค. 25%) คิด 0 บาท ที่เหลือเสริมด้วยอาหารหยาบที่ถูกที่สุดต่อวัตถุแห้งในเดือนนั้น ไม่ใช้กับลูกโค</p><p><b>วัตถุแห้งอาหารหยาบ</b><br>DMI − วัตถุแห้งอาหารข้น − วัตถุแห้งจากนม ไม่ต่ำกว่า 40% ของ DMI ในโครีดนม และ 0.1 กก. ในระยะอื่น วัตถุแห้งจากนมคิด 0.5 กก./วัน เฉพาะลูกโคต่ำกว่า 3 เดือน</p><p><b>เช็กอาหารที่ให้อยู่</b><br>โครีดนม: พลังงานที่ต้องการ NE<sub>L</sub> = 0.08 × น้ำหนักตัว<sup>0.75</sup> + 0.749 × FCM แล้วแปลงเป็น TDN ด้วย NE<sub>L</sub> = 0.0245 × TDN% − 0.12 (NRC, 2001) โปรตีน = 3.44 กรัม × น้ำหนักตัว<sup>0.75</sup> + 90 กรัม × FCM<br>ระยะอื่นใช้ CP/TDN ของอาหารทั้งมื้อ: ลูกโค 3–6 เดือน 16/66% 6–12 เดือน 13/62% โคสาวและโคท้อง 12.5/62% โคแห้งนม 12/57% ประมาณจากตาราง NRC (2001)<br>ถือว่าพอเมื่อได้ตั้งแต่ 97% กินได้ 95–105% ของ DMI และอาหารข้นไม่เกิน 55% (ลูกโค 75%)</p><p><b>การหาสูตร</b><br>แร่ธาตุคงที่ 2% ส่วนที่เหลือแบ่งทีละ 5% ของส่วนนี้ ตัดสูตรที่เกินเพดาน แล้วเลือกสูตรถูกที่สุดที่ผ่าน CP และ TDN ขั้นต่ำ โดย CP เกินเกณฑ์ไม่เกิน 5 จุด</p></div>
+    <div class="card"><h2>รอผู้เชี่ยวชาญยืนยัน</h2><ul><li>ค่าโภชนะและเพดานการใช้วัตถุดิบแต่ละชนิด</li><li>การคิดเกณฑ์ CP และ TDN ต่อวัตถุแห้ง</li><li>TDN 65% ของโคแห้งนม (คู่มือระบุเพียงต่ำกว่า 70%)</li><li>อาหารหยาบขั้นต่ำ 40% ของ DMI ในโครีดนม</li><li>การใช้ค่ากลางของช่วงปริมาณอาหารข้นในคู่มือ</li><li>การใช้ FCM แทนน้ำนมจริงในการคำนวณอาหารข้น</li><li>เกณฑ์เตือนอาหารข้นเกิน 55%</li><li>สัดส่วนหญ้าที่แทะเล็มเอง และค่าโภชนะของหญ้าในแปลง (สมมติ DM 25% CP 8%)</li><li>เกณฑ์ของหน้าเช็กอาหาร โดยเฉพาะโปรตีนและค่าของโคที่ไม่ได้รีดนม และค่าอาหารข้นกระสอบ (สมมติ DM 88% TDN 70%)</li></ul></div>
+    <div class="card"><h2>แหล่งอ้างอิง</h2><p>กรมปศุสัตว์. (2567). <a href="https://breeding.dld.go.th/images/Manual/2567/Manual_Dairycattle_67.pdf" target="_blank" rel="noopener">คู่มือปฏิบัติงานโคนม</a></p><p>National Research Council. (2001). <i>Nutrient Requirements of Dairy Cattle</i> (7th rev. ed.). <a href="https://docs.ufpr.br/~freitasjaf/artigos/nrc2001/energia.pdf" target="_blank" rel="noopener">บทพลังงาน</a></p></div></div></div>`
 };
 
 /* ---------- ฤดูกาลและกราฟราคา ---------- */
@@ -479,6 +525,18 @@ const ACT = {
   pxsel(v) { pxSel = v; return true; }, pxdays(v) { pxDays = +v; return true; },
   pxdel(v) { const id = ing(pxSel).id, old = db.prices.find(p => p.ing === id && p.d === v); if (!old || pxOf(id).length < 2) return; db.prices.splice(db.prices.indexOf(old), 1); ing(id).price = pxOf(id).pop().price; save(); toast('ลบราคาแล้ว', () => { setPrice(id, old.price, old.d); save(); draw(); }); return true; },
   mday(v) { const [y, m, d] = milkDay.split('-').map(Number), n = iso(new Date(y, m - 1, d + +v)); if (n <= iso(new Date())) milkDay = n; return true; },
+  fed(v) {
+    const c = fedCow(), f = fedOf(c.id), on = !(v in f);
+    if (on) f[v] = v === 'grass' ? Math.round(c.weight * 0.03 * 0.6 * F.grazeShare(month()) / 0.25) : ''; else delete f[v];
+    save(); draw(); const el = $(on ? 'fk-' + v : 'fed-' + v); if (el) el.focus({ preventScroll: !on });
+  },
+  fedclear() { const c = fedCow(), old = db.fed[c.id]; db.fed[c.id] = {}; save(); toast('ล้างรายการแล้ว', () => { db.fed[c.id] = old; save(); draw(); }); return true; },
+  fedapply() {
+    const c = fedCow(), old = { ...fedOf(c.id) }, r = F.advise(engineCow(c), fedList(c.id), db.ings, month()); if (!r || !r.plan) return;
+    const f = fedOf(c.id), add = (id, kg) => { f[id] = Math.round(((+f[id] || 0) + kg) * 100) / 100; };
+    r.plan.cuts.forEach(x => { if (x.left) f[x.ing.id] = x.left; else delete f[x.ing.id]; }); r.plan.add.forEach(x => add(x.ing.id, x.kg));
+    save(); toast('ปรับรายการแล้ว', () => { db.fed[c.id] = old; save(); draw(); }); return true;
+  },
   mon(v) { calM = (calM + +v) % 12; return true; },
   cell(v, b) { const m = ing(v).months, i = +b.dataset.m; m[i] = !m[i]; save(); return true; },
   hstrat(v) { db.hStrat = v; save(); return true; }, hrough(v) { db.hRough = v; save(); return true; },
@@ -523,6 +581,9 @@ app.addEventListener('input', e => {
   if (!alive() || d.k && !isAdmin()) return;
   if (d.milk) saveMilk(el);
   else if (el.id === 'milkPrice') { if (!isAdmin()) return; const ok = el.validity.valid; el.setAttribute('aria-invalid', !ok); if (ok) { db.milkPrice = el.value === '' ? null : +el.value; save(); $('milkSum').innerHTML = milkSum(); } }
+  else if (d.fed) { if (checkFed(el)) { fedOf(fedCow().id)[d.fed] = el.value === '' ? '' : +el.value; save(); $('fedOut').innerHTML = fedOut(); } }
+  else if (d.bag) { if (checkFed(el) && (d.bag === 'price' || el.value !== '')) { db.bag[d.bag] = el.value === '' ? '' : +el.value; save(); $('fedOut').innerHTML = fedOut(); } }
+  else if (el.id === 'cCow') { db.sel = el.value; trial = null; save(); draw(); $('cCow').focus({ preventScroll: true }); }
   else if (el.id === 'sCow') { db.sel = el.value; trial = null; save(); draw(); $('sCow').focus({ preventScroll: true }); }
   else if (d.t) { trial[d.t] = el.value === '' ? '' : +el.value; syncAssess(); }
   else if (d.f) { draft[d.f] = el.value; $('autoStage').innerHTML = stageText(); }
@@ -538,6 +599,7 @@ app.addEventListener('keydown', e => { if (e.target.id === 'f-rfid' && e.key ===
 app.addEventListener('change', e => {
   const el = e.target, d = el.dataset;
   if (el.id === 'mDate') { if (el.value && el.validity.valid) milkDay = el.value; draw(); $('mDate').focus({ preventScroll: true }); return; }
+  if ((d.fed || d.bag) && (!el.validity.valid || d.bag === 'cp' && el.value === '')) { toast(`ค่าต้องอยู่ระหว่าง ${el.min}–${el.max} จึงใช้ค่าเดิม`); if (alive()) draw(); return; }
   if (d.milk) { if (alive() && !saveMilk(el)) { const x = logOf(d.milk); el.value = x && x[d.k2] != null ? x[d.k2] : ''; el.setAttribute('aria-invalid', false); toast('น้ำนมต้องอยู่ระหว่าง 0–60 กก./รอบ และรวมไม่เกิน 80 กก./วัน จึงใช้ค่าเดิม'); } return; }
   if (!d.k || d.k === 'on' || checkInput(el)) return;
   toast(`ค่าต้องอยู่ระหว่าง ${el.min}–${el.max} จึงใช้ค่าเดิม`); el.value = ing(d.ing)[d.k]; checkInput(el);
@@ -556,7 +618,7 @@ app.addEventListener('submit', e => {
 });
 
 const NAV = [['home', 'home', 'หน้าหลัก'], ['cows', 'cow', 'โค'], ['assess', 'check', 'สูตร'], ['feeds', 'leaf', 'วัตถุดิบ'], ['profile', 'user', 'ฟาร์ม']];
-const PARENT = { milk: 'profile', cowform: 'cows', result: 'assess', report: 'profile', manage: 'profile', basis: 'profile', userform: 'profile', newpin: 'profile' };
+const PARENT = { check: 'assess', milk: 'profile', cowform: 'cows', result: 'assess', report: 'profile', manage: 'profile', basis: 'profile', userform: 'profile', newpin: 'profile' };
 let shown = '';
 function draw() {
   const u = me(), uid = u ? u.id : '';

@@ -111,3 +111,4 @@ main>h1{margin-bottom:14px}.card>.info{margin-top:0}
 @media(min-width:960px){.season{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}}
 .two input[type=date]{padding-inline:8px;font-size:15px}
 .meal{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 14px;background:var(--lime);border-radius:18px;padding:12px 16px}.short{color:var(--amberT);font-weight:500}.short svg.i{color:inherit!important}
+.bagpic{display:grid;place-items:center;flex:none;border-radius:14px;background:var(--lime);color:var(--deep);margin:auto}.rough .bagpic,.lines .bagpic{margin:0}.bagpic svg.i{width:60%;height:60%}.ico.low{background:#fbe9c8;color:var(--amberT)}.barrow small{display:block}.lines>.bagset{display:grid}

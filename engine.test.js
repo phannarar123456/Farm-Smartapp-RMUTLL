@@ -57,4 +57,28 @@ near(lo.cpAll, (6 * lo.f.cp + 6.75 * 3.5 + 2.25 * 8) / 15, 1e-9);
 const calfLow = F.ration({ status: 'open', age: 8, weight: 180, milk: 0, fat: 0 }, F.INGREDIENTS, 'silage', low);
 assert.strictEqual(calfLow.rough.id, 'silage'); assert.strictEqual(calfLow.grazeKg, 0);
 F.seasonPlan(cow, F.INGREDIENTS, low).forEach(p => near(p.r.graze, F.grazeShare(p.m), 1e-9));
+// เช็กอาหารที่ให้จริง
+F.simplex([[-1, -1], [1, 0]], [-4, 3], [1, 2]).forEach((v, i) => near(v, [3, 1][i], 1e-9)); // x+y≥4, x≤3 ต่ำสุด x+2y
+assert.strictEqual(F.simplex([[1], [-1]], [1, -2], [1]), null);
+const I = id => F.INGREDIENTS.find(i => i.id === id), L = o => Object.entries(o).map(([id, kg]) => ({ ing: I(id), kg }));
+const nd = F.need(cow), f4 = F.fcm(cow.milk, cow.fat), mw = Math.pow(cow.weight, .75);
+near(nd.dmi, cow.weight * .03, 1e-9); near(nd.cp, .00344 * mw + .09 * f4, 1e-9);
+near(nd.dmi * (.0245 * nd.tdn / nd.dmi * 100 - .12), .08 * mw + .749 * f4, 1e-9); // แปลงกลับต้องได้ NEL เท่าความต้องการ
+// เทียบตาราง NRC (2001): โค 680 กก. นม 25 กก. ไขมัน 4% ใช้ CP 13.7% ของ 21 กก. และนม 35 กก. 14.8% ของ 24.5 กก.
+for (const [milk, cp] of [[25, 21 * .137], [35, 24.5 * .148]]) assert(Math.abs(F.need({ ...cow, weight: 680, milk, fat: 4 }).cp / cp - 1) < .06);
+assert.strictEqual(F.need({ status: 'open', age: 2, weight: 70 }), null); assert.strictEqual(F.advise({ status: 'open', age: 2, weight: 70 }, [], F.INGREDIENTS, 11), null);
+const sm = F.feedSum(L({ silage: 10, soy: 1 })); near(sm.dm, 3.69, 1e-9); near(sm.cp, 2.8 * .08 + .89 * .49, 1e-9); near(sm.cost, 44, 1e-9); near(sm.rough, 2.8, 1e-9);
+let planned = 0;
+const herdCases = [cow, { ...cow, milk: 12 }, { ...cow, milk: 16, weight: 450 }, { status: 'dry', age: 60, weight: 550, milk: 0, fat: 0 }, { status: 'open', age: 8, weight: 180, milk: 0, fat: 0 }, { status: 'pregnant', age: 22, weight: 400, milk: 0, fat: 0 }];
+for (const c of herdCases) for (const o of [{}, { silage: 20 }, { straw: 8 }, { cassava: 5 }, { silage: 30, soy: 2 }, { straw: 5, corn: 8 }, { napier: 60 }, { silage: 60 }]) for (const m of [11, 3, 7]) {
+  const a = F.advise(c, L(o), F.INGREDIENTS, m); if (a.ok) continue;
+  assert(a.plan, JSON.stringify([c, o, m])); planned++;
+  // ทำตามคำแนะนำแล้วเช็กซ้ำต้องผ่าน และสารอาหารครบ
+  const kg = { ...o }; a.plan.cuts.forEach(x => kg[x.ing.id] = x.left); a.plan.add.forEach(x => kg[x.ing.id] = (kg[x.ing.id] || 0) + x.kg);
+  const b = F.advise(c, L(kg), F.INGREDIENTS, m); assert(b.ok, JSON.stringify([c, o, m, kg, b.state])); assert(b.sum.cp >= b.need.cp * .97 && b.sum.tdn >= b.need.tdn * .97); assert(a.plan.add.length <= 5);
+  assert(a.plan.cuts.every(x => x.left >= 0 && x.kg > 0));
+}
+assert(planned > 50);
+const lackE = F.advise({ ...cow, milk: 12 }, L({ straw: 12, soy: 3 }), F.INGREDIENTS, 11).state, lackP = F.advise(cow, L({ silage: 30, cassava: 8 }), F.INGREDIENTS, 11).state;
+assert(lackE.energy && !lackE.protein); assert(lackP.protein && !lackP.less);
 console.log('ผ่านทั้งหมด');
