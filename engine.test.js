@@ -47,4 +47,14 @@ near(half.totalDm, 15, 1e-9); near(half.concShare, 40, 1e-9); near(half.roughKg 
 near(half.items.reduce((a, i) => a + i.kg, 0), half.std.kg, 1e-9);
 const dryCow = { status: 'dry', age: 60, weight: 550, milk: 0, fat: 0 };
 near(F.ration(dryCow, F.INGREDIENTS, 'silage', { ...F.STRATEGIES[0], plan: 'ratio' }).std.kg, 3.5, 1e-9);
+// ทุนต่ำ: แทะเล็มเองส่วนหนึ่ง เสริมหยาบราคาถูก วัตถุแห้งรวมเท่าเดิม
+assert.deepStrictEqual([0, 4, 5, 10, 11].map(F.grazeShare), [.25, .25, .5, .5, .25]);
+assert.deepStrictEqual([11, 3, 6].map(m => F.cheapRough(F.INGREDIENTS, m)), ['straw', 'straw', 'napier']);
+const low = { ...F.STRATEGIES[0], plan: 'ratio', graze: .25, lowRough: 'straw' }, lo = F.ration({ ...cow, weight: 500 }, F.INGREDIENTS, 'silage', low);
+near(lo.totalDm, 15, 1e-9); near(lo.concShare, 40, 1e-9); near(lo.roughKg * .9, 6.75, 1e-9); near(lo.grazeKg * .25, 2.25, 1e-9);
+near(lo.roughCost, 18.75, 1e-9); near(lo.concCost, half.concCost, 1e-9); assert(lo.cost < half.cost);
+near(lo.cpAll, (6 * lo.f.cp + 6.75 * 3.5 + 2.25 * 8) / 15, 1e-9);
+const calfLow = F.ration({ status: 'open', age: 8, weight: 180, milk: 0, fat: 0 }, F.INGREDIENTS, 'silage', low);
+assert.strictEqual(calfLow.rough.id, 'silage'); assert.strictEqual(calfLow.grazeKg, 0);
+F.seasonPlan(cow, F.INGREDIENTS, low).forEach(p => near(p.r.graze, F.grazeShare(p.m), 1e-9));
 console.log('ผ่านทั้งหมด');

@@ -77,6 +77,16 @@
     return { items, price: best.price, dm: best.dm, cp: best.cp, tdn: best.tdn };
   }
 
+  // ทุนต่ำ: วัวแทะเล็มเองส่วนหนึ่งของอาหารหยาบ หน้าฝนหญ้ามากกว่า (สัดส่วนและโภชนะหญ้าเป็นค่าสมมติ รอผู้เชี่ยวชาญยืนยัน)
+  const GRASS = { dm: 25, cp: 8 };
+  const grazeShare = m => m >= 5 && m <= 10 ? 0.5 : 0.25;
+  // อาหารหยาบที่ถูกที่สุดต่อวัตถุแห้งในเดือนนั้น
+  const cheapRough = (ings, m) => {
+    const l = ings.filter(i => i.type === 'rough'), easy = l.filter(i => i.months[m]);
+    return (easy.length ? easy : l).slice().sort((a, b) => a.price / a.dm - b.price / b.dm)[0].id;
+  };
+
+  // strat.graze = สัดส่วนอาหารหยาบที่แทะเล็มเอง, strat.lowRough = อาหารหยาบที่ใช้เสริมแทน roughId (ไม่ใช้กับลูกโค)
   // strat.plan = 'ratio': โครีดนมได้อาหารข้น 40% หยาบ 60% ของวัตถุแห้ง (ข้อมูลภาคสนาม) ถ้าไม่ระบุใช้ปริมาณตามน้ำนมจากคู่มือ
   function ration(cow, ings, roughId, strat, cache) {
     let std = standard(cow); const manualKg = std.kg, key = [std.cp, std.tdn, strat.id].join();
@@ -84,16 +94,17 @@
     if (f === undefined) { f = formulate(ings, std, strat); if (cache) cache[key] = f; }
     if (!f) return { std, ok: false };
     if (strat.plan === 'ratio' && std.stage === 'milking') std = { ...std, kg: cow.weight * 0.03 * 0.4 / (f.dm / 100) };
-    const rough = ings.find(i => i.id === roughId);
+    const calf = std.stage === 'calf', graze = calf ? 0 : strat.graze || 0;
+    const rough = ings.find(i => i.id === (!calf && strat.lowRough || roughId));
     const items = f.items.map(x => { const kg = std.kg * x.pct / 100; return { ing: x.ing, pct: x.pct, kg, cost: kg * x.ing.price }; });
     const dmi = cow.weight * 0.03, concDm = std.kg * f.dm / 100;
     const milkDm = std.stage === 'calf' && cow.age < 3 ? 0.5 : 0;
     const roughDm = Math.max(dmi - concDm - milkDm, std.stage === 'milking' ? 0.4 * dmi : 0.1);
-    const roughKg = roughDm / (rough.dm / 100), totalDm = concDm + milkDm + roughDm;
+    const grazeDm = roughDm * graze, roughKg = (roughDm - grazeDm) / (rough.dm / 100), totalDm = concDm + milkDm + roughDm;
     const concCost = std.kg * f.price, roughCost = roughKg * rough.price, cost = concCost + roughCost;
     const milk = std.stage === 'milking' ? cow.milk : 0;
-    return { std, manualKg, ok: true, f, items, rough, roughKg, roughCost, concCost, cost, dmi, totalDm,
-      concShare: concDm / totalDm * 100, cpAll: (concDm * f.cp + roughDm * rough.cp) / (concDm + roughDm), dmPctBw: totalDm / cow.weight * 100,
+    return { std, manualKg, ok: true, f, items, rough, roughKg, roughCost, graze, grazeKg: grazeDm / (GRASS.dm / 100), concCost, cost, dmi, totalDm,
+      concShare: concDm / totalDm * 100, cpAll: (concDm * f.cp + (roughDm - grazeDm) * rough.cp + grazeDm * GRASS.cp) / (concDm + roughDm), dmPctBw: totalDm / cow.weight * 100,
       milk, perMilk: milk > 0 ? cost / milk : null, perLactation: milk > 0 ? cost * 305 : null };
   }
 
@@ -137,9 +148,9 @@
   const kindOf = i => i.type === 'rough' ? 'หยาบ' : i.type === 'fixed' ? 'แร่ธาตุ' : i.cp < 20 ? 'พลังงาน' : 'โปรตีน';
 
   // สูตรถูกสุดของแต่ละเดือน ใช้ของที่หาง่ายก่อน ถ้าทำสูตรไม่ได้จึงใช้ของหายากและแจ้งว่าต้องตุน (stock)
-  function seasonPlan(cow, ings, strat) {
+  function seasonPlan(cow, ings, base) {
     const cheapest = (list, m, easyRough) => {
-      const cache = {}, ok = i => i.months[m];
+      const strat = { ...base, lowRough: null, graze: base.graze ? grazeShare(m) : 0 }, cache = {}, ok = i => i.months[m];
       const rs = list.filter(i => i.type === 'rough' && (!easyRough || ok(i))).map(i => ration(cow, list, i.id, strat, cache)).filter(r => r.ok);
       return rs.sort((a, b) => a.cost - b.cost)[0];
     };
@@ -150,6 +161,6 @@
     });
   }
 
-  const api = { kindOf, seasonPlan, milkAverage, INGREDIENTS, STATUS, STAGES, STRATEGIES, stageOf, fcm, standard, formulate, ration, warnings, herd };
+  const api = { grazeShare, cheapRough, kindOf, seasonPlan, milkAverage, INGREDIENTS, STATUS, STAGES, STRATEGIES, stageOf, fcm, standard, formulate, ration, warnings, herd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Feed = api;
 })(typeof window !== 'undefined' ? window : globalThis);
