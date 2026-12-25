@@ -34,7 +34,7 @@ function sample() {
     const s = (i + k) % 4;
     return { id: g.id + k, name: 'ร้านตัวอย่าง ' + 'กขคง'[s], district: towns[s], ing: g.id, price: Math.round(g.price * factor[s] * 100) / 100 };
   }));
-  return { cows, suppliers, ings: F.INGREDIENTS.map(g => ({ ...g, months: g.months.slice() })), sel: 'N-014', log: [], prices: [], milkPrice: null, strat: 'cheap', rough: 'silage', hStrat: 'cheap', hRough: 'silage' };
+  return { cows, suppliers, ings: F.INGREDIENTS.map(g => ({ ...g, months: g.months.slice() })), sel: 'N-014', log: [], prices: [], milkPrice: null, plan: 'ratio', strat: 'cheap', rough: 'silage', hStrat: 'cheap', hRough: 'silage' };
 }
 
 const store = k => { try { return window[k]; } catch { return null; } }; // เบราว์เซอร์อาจปิดที่เก็บข้อมูล
@@ -44,6 +44,7 @@ if (!db || !Array.isArray(db.cows) || !Array.isArray(db.ings) || !Array.isArray(
 if (!Array.isArray(db.log)) db.log = []; // ข้อมูลที่บันทึกก่อนมีหน้ารีดนม
 if (!Array.isArray(db.prices)) db.prices = [];
 if (!(db.milkPrice > 0)) db.milkPrice = null;
+if (db.plan !== 'manual') db.plan = 'ratio'; // ratio = หยาบ 60 : ข้น 40, manual = ตามน้ำนมจากคู่มือ
 // ประวัติราคา: หนึ่งค่าต่อวัตถุดิบต่อวัน เริ่มเก็บจากราคาปัจจุบัน
 const pxOf = id => db.prices.filter(p => p.ing === id).sort((a, b) => a.d < b.d ? -1 : 1);
 const pxStart = () => db.ings.forEach(g => { if (!db.prices.some(p => p.ing === g.id)) db.prices.push({ ing: g.id, d: iso(new Date()), price: g.price }); });
@@ -66,7 +67,7 @@ function toast(msg, undo) {
 
 const opts = (list, val) => list.map(o => `<option value="${esc(o.id)}"${o.id === val ? ' selected' : ''}>${esc(o.name)}</option>`).join('');
 const rows = o => Object.entries(o).map(([id, name]) => ({ id, name }));
-const ing = id => db.ings.find(i => i.id === id), strat = id => F.STRATEGIES.find(s => s.id === id);
+const ing = id => db.ings.find(i => i.id === id), strat = id => ({ ...F.STRATEGIES.find(s => s.id === id), plan: db.plan });
 const roughs = () => db.ings.filter(i => i.type === 'rough');
 const milkAvg = c => c.status === 'milking' ? F.milkAverage(db.log, c.id, iso(new Date())) : null;
 const milkOf = c => { const a = milkAvg(c); return a ? a.kg : c.milk; }; // ใช้น้ำนมจริงที่บันทึกก่อน ถ้าไม่มีจึงใช้ค่าในทะเบียน
@@ -120,6 +121,8 @@ const warnBox = w => w.length ? `<details class="alert"><summary>${I('warn')}<sp
 const rareBox = l => l.length ? `<div class="alert rare">${I('warn')}<b>หายากเดือนนี้</b>${l.map(g => `<span title="${g.name}">${P(g.id, 36)}<span class="vh">${g.name}</span></span>`).join('')}</div>` : '';
 const ring = (name, v, min) => `<div class="ring"><svg width="92" height="92" viewBox="0 0 92 92" role="img" aria-label="${name} ${fmt(v, 1)}% เกณฑ์ ${min}%"><circle cx="46" cy="46" r="39" fill="none" stroke="#ddf3c7" stroke-width="9"/><circle cx="46" cy="46" r="39" fill="none" stroke="#1d7d55" stroke-width="9" pathLength="100" stroke-dasharray="${Math.min(100, v / min * 100)} 100" transform="rotate(-90 46 46)"/><text x="46" y="52" text-anchor="middle" font-size="18" font-weight="600" fill="#1c2a22">${fmt(v, 1)}%</text></svg><span>${I('ok')} ${name} ≥${min}</span></div>`;
 const barRow = (pic, name, v, p) => `<div class="barrow">${pic}<div class="grow"><div class="between"><span>${name}</span><b>${v}</b></div>${meter(p)}</div></div>`;
+const PLANS = { ratio: 'หยาบ 60 : ข้น 40', manual: 'ตามน้ำนม (คู่มือ)' };
+const planSeg = act => seg(act, rows(PLANS), db.plan);
 const NOTE = { stratAll: F.STRATEGIES.map(s => `<b>${s.name}</b> ${s.note}`).join('<br>') };
 
 /* ---------- ผู้ใช้และสิทธิ์ ---------- */
@@ -210,18 +213,19 @@ const PAGES = {
   result() {
     if (!trial) loadTrial();
     if (badTrial().length) { location.replace('#assess'); return ''; }
-    const c = db.cows.find(x => x.id === db.sel), all = Object.fromEntries(F.STRATEGIES.map(s => [s.id, F.ration(trial, db.ings, db.rough, s)])), r = all[db.strat], m = milkOn(trial), stage = F.stageOf(trial);
+    const c = db.cows.find(x => x.id === db.sel), all = Object.fromEntries(F.STRATEGIES.map(s => [s.id, F.ration(trial, db.ings, db.rough, strat(s.id))])), r = all[db.strat], m = milkOn(trial), stage = F.stageOf(trial);
     const rare = r.ok ? [...r.items.map(i => i.ing), r.rough].filter(i => !i.months[month()]) : [];
     return `${topBar(c ? `${esc(c.tag)} ${esc(c.name)}` : 'โคทดลอง', 'assess')}
     <div class="cols"><div><div class="card hero row"><span class="face">${S(stage, 72)}</span><div class="grow"><strong>${F.STAGES[stage]}</strong>${JSON.stringify(trial) !== base ? ' <span class="tag a">ทดลอง</span>' : ''}
       <div class="meta">${val('weight', fmt(trial.weight, 0) + ' กก.', 'น้ำหนัก')}${val('cal', fmt(trial.age, trial.age % 1 ? 1 : 0) + ' ด.', 'อายุ')}${m ? val('drop', fmt(trial.milk, 1) + ' กก.', 'น้ำนมต่อวัน') : ''}</div></div></div>
       ${warnBox(F.warnings(trial, r))}${rareBox(rare)}
-      ${stratTiles('strat', db.strat, s => `<b>${all[s.id].ok ? fmt(all[s.id].cost) + ' ฿' : '–'}</b>`)}
+      ${m ? planSeg('plan') : ''}${stratTiles('strat', db.strat, s => `<b>${all[s.id].ok ? fmt(all[s.id].cost) + ' ฿' : '–'}</b>`)}
     ${r.ok ? `<div class="card"><div class="between"><h2>${lab('mix', `อาหารข้น ${fmt(r.std.kg)} กก.`)}</h2><b>${fmt(r.concCost)} ฿</b></div><div class="mixgrid">${r.items.map(i => mixTile(i.ing, fmt(i.kg), fmt(i.cost), i.pct)).join('')}</div>
       <div class="rough">${P(r.rough.id, 56)}<span class="grow">${r.rough.name}<br><b>${fmt(r.roughKg)} กก.</b></span><b>${fmt(r.roughCost)} ฿</b></div>
-      <div class="total"><span class="il">${I('coin')}ต่อวัน</span><b>${fmt(r.cost)} ฿</b></div>${info(NOTE.stratAll + '<br>ปริมาณและราคาคิดต่อตัวต่อวัน ยอดรวมอาจต่างเล็กน้อยเพราะการปัดเศษ')}</div></div>
+      <div class="total"><span class="il">${I('coin')}ต่อวัน</span><b>${fmt(r.cost)} ฿</b></div>
+      ${m ? `<div class="meal"><b>ต่อมื้อ</b><span class="il">${I('leaf')}หยาบ <b>${fmt(r.roughKg / 2, 1)} กก.</b></span><span class="il">${I('mix')}ข้น <b>${fmt(r.std.kg / 2, 1)} กก.</b></span></div>` : ''}${info('ต่อมื้อคิดจากวันละ 2 มื้อ เป็นน้ำหนักที่ตักจริง ไม่ใช่วัตถุแห้ง<br>' + NOTE.stratAll + '<br>ปริมาณและราคาคิดต่อตัวต่อวัน ยอดรวมอาจต่างเล็กน้อยเพราะการปัดเศษ')}</div></div>
     <div><div class="card rings">${ring('CP', r.f.cp, r.std.cp)}${ring('TDN', r.f.tdn, r.std.tdn)}<div class="ring"><span class="disc">${I('bag')}<b>${fmt(r.totalDm, 1)}</b>กก.</span><span>กินได้ ${fmt(r.dmPctBw, 1)}%</span></div>${info('CP คือโปรตีน TDN คือพลังงาน คิดเป็นร้อยละของวัตถุแห้งในอาหารข้น วงขวาคือวัตถุแห้งที่กินต่อวัน และเทียบเป็นร้อยละของน้ำหนักตัว')}</div>
-      ${m ? `<div class="card"><div class="between"><span class="il">${I('leaf')}หยาบ <b>${fmt(100 - r.concShare, 0)}%</b></span><span class="il">${I('mix')}ข้น <b>${fmt(r.concShare, 0)}%</b></span></div><div class="ratio" role="img" aria-label="อาหารหยาบ ${fmt(100 - r.concShare, 0)}% อาหารข้น ${fmt(r.concShare, 0)}% เป้าหมาย 60 ต่อ 40"><i style="width:${100 - r.concShare}%"></i><em></em></div><div class="between"><small>▲ เป้า 60:40</small><small>โปรตีนรวมทั้งมื้อ ${fmt(r.cpAll, 1)}%</small></div>${info('สัดส่วนคิดจากวัตถุแห้ง เป้า 60:40 และโปรตีน 16% สำหรับโคคลอดใหม่มาจากข้อมูลภาคสนาม ใช้เปรียบเทียบเท่านั้น ยังไม่ได้ใช้บังคับตอนหาสูตร')}</div>` : ''}
+      ${m ? `<div class="card"><div class="between"><span class="il">${I('leaf')}หยาบ <b>${fmt(100 - r.concShare, 0)}%</b></span><span class="il">${I('mix')}ข้น <b>${fmt(r.concShare, 0)}%</b></span></div><div class="ratio" role="img" aria-label="อาหารหยาบ ${fmt(100 - r.concShare, 0)}% อาหารข้น ${fmt(r.concShare, 0)}% เป้าหมาย 60 ต่อ 40"><i style="width:${100 - r.concShare}%"></i><em></em></div><div class="between"><small>เป้า 60:40</small><small>โปรตีนรวมทั้งมื้อ ${fmt(r.cpAll, 1)}%</small></div><p class="mute">คู่มือแนะนำอาหารข้น ${fmt(r.manualKg, 1)} กก. สูตรนี้ให้ ${fmt(r.std.kg, 1)} กก.</p>${db.plan === 'ratio' && r.std.kg < r.manualKg * .9 ? `<p class="il short">${I('warn')}น้อยกว่าคู่มือ อาจไม่พอกับน้ำนมที่ให้</p>` : ''}${info('วัตถุแห้งที่กินคิด 3% ของน้ำหนักตัว โค 500 กก. กิน 15 กก./วัน เป็นหยาบ 9 กก. ข้น 6 กก. น้ำหนักที่ตักจริงมากกว่านี้เพราะอาหารมีน้ำอยู่ด้วย<br>แบบ 60:40 มาจากข้อมูลภาคสนาม ใช้กับโครีดนมเท่านั้น ระยะอื่นใช้ปริมาณตามคู่มือ')}</div>` : ''}
       <div class="card"><div class="between">${S(stage, 48)}<div class="count"><button class="round" id="less" data-act="heads" data-v="-1" aria-label="ลดจำนวนโค"${heads < 2 ? ' disabled' : ''}>−</button><b>${heads} ตัว</b><button class="round g" id="more" data-act="heads" data-v="1" aria-label="เพิ่มจำนวนโค">+</button></div></div>
       <div class="row">${I('cal')}<div class="grow">${seg('days', [30, 60, 90, 180, ...(m ? [305] : [])].map(d => ({ id: d, name: d })), days)}</div>วัน</div>
       <div class="total deep"><span>${I('coin')}</span><b id="sumCost">${fmt(r.cost * heads * days, 0)} ฿</b></div>
@@ -261,7 +265,7 @@ const PAGES = {
 
   report() {
     const all = isAdmin(), own = mine(), h = herd(own), st = Object.keys(F.STAGES).filter(k => h.stages[k]).map(k => ({ k, ...h.stages[k] })), mx = Math.max(...st.map(x => x.cost)), nd = needRows(h).sort((a, b) => b.cost - a.cost), rank = h.rows.filter(x => x.r.ok).sort((a, b) => b.r.cost - a.r.cost).slice(0, 5);
-    const pick = `<div class="card">${stratTiles('hstrat', db.hStrat)}${roughTiles('hrough', db.hRough)}</div>`;
+    const pick = `<div class="card">${planSeg('hplan')}${stratTiles('hstrat', db.hStrat)}${roughTiles('hrough', db.hRough)}</div>`;
     if (!h.counted) return topBar('ต้นทุน', 'profile') + pick + `<p class="card">${own.length ? NOFORMULA : all ? 'ยังไม่มีโค' : 'ยังไม่มีโคที่คุณบันทึก รายงานจะแสดงเมื่อคุณเพิ่มหรือแก้ไขข้อมูลโค'}</p>`;
     return topBar('ต้นทุน', 'profile', `<button class="round g" id="copyBtn" data-act="copy" aria-label="คัดลอกรายงาน" title="คัดลอกรายงาน">${I('copy')}</button>`) + `<div class="cols"><div>
     <div class="card hero d">${all ? '' : `<span class="il">${I('user')}โคที่คุณบันทึก</span>`}<p class="big">${fmt(h.cost)}<small>฿/วัน</small></p><div class="vals"><div>${I('cow')}<b>${h.counted}</b><small>ตัว</small></div><div>${I('coin')}<b>${fmt(h.cost / h.counted)}</b><small>฿/ตัว</small></div><div>${I('drop')}<b>${h.milk ? fmt(h.cost / h.milk) : '–'}</b><small>฿/นม 1 กก.</small></div></div>${h.milk ? info(`ต่อนม 1 กก. รวมค่าอาหารโคทั้งฝูง ถ้าคิดเฉพาะโครีดนม ${fmt(h.milkingCost / h.milk)} บาท`) : ''}</div>
@@ -307,7 +311,7 @@ const PAGES = {
   },
 
   basis: () => `${topBar('เกณฑ์และแหล่งอ้างอิง', 'profile')}<div class="cols"><div><div class="card"><h2>อาหารข้นตามระยะโค</h2><table class="t"><thead><tr><th>ระยะ</th><th>กก./วัน</th><th>CP ขั้นต่ำ</th><th>TDN ขั้นต่ำ</th></tr></thead><tbody>${TABLE.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}%</td><td>${r[3]}%</td></tr>`).join('')}</tbody></table><small>CP และ TDN คิดเป็นร้อยละของวัตถุแห้ง</small></div></div>
-    <div><div class="card"><h2>วิธีคำนวณ</h2><p><b>FCM 4%</b><br>0.4 × น้ำนม + 15 × (น้ำนม × ไขมันนม% ÷ 100)</p><p><b>วัตถุแห้งที่กิน (DMI)</b><br>น้ำหนักตัว × 3%</p><p><b>วัตถุแห้งอาหารหยาบ</b><br>DMI − วัตถุแห้งอาหารข้น − วัตถุแห้งจากนม ไม่ต่ำกว่า 40% ของ DMI ในโครีดนม และ 0.1 กก. ในระยะอื่น วัตถุแห้งจากนมคิด 0.5 กก./วัน เฉพาะลูกโคต่ำกว่า 3 เดือน</p><p><b>การหาสูตร</b><br>แร่ธาตุคงที่ 2% ส่วนที่เหลือแบ่งทีละ 5% ของส่วนนี้ ตัดสูตรที่เกินเพดาน แล้วเลือกสูตรถูกที่สุดที่ผ่าน CP และ TDN ขั้นต่ำ โดย CP เกินเกณฑ์ไม่เกิน 5 จุด</p></div>
+    <div><div class="card"><h2>วิธีคำนวณ</h2><p><b>FCM 4%</b><br>0.4 × น้ำนม + 15 × (น้ำนม × ไขมันนม% ÷ 100)</p><p><b>วัตถุแห้งที่กิน (DMI)</b><br>น้ำหนักตัว × 3%</p><p><b>แบบหยาบ 60 : ข้น 40 (ข้อมูลภาคสนาม)</b><br>โครีดนมได้อาหารข้น 40% และอาหารหยาบ 60% ของ DMI ส่วนแบบตามน้ำนมใช้ปริมาณในตาราง เกณฑ์ CP และ TDN ของอาหารข้นเหมือนกันทั้งสองแบบ</p><p><b>วัตถุแห้งอาหารหยาบ</b><br>DMI − วัตถุแห้งอาหารข้น − วัตถุแห้งจากนม ไม่ต่ำกว่า 40% ของ DMI ในโครีดนม และ 0.1 กก. ในระยะอื่น วัตถุแห้งจากนมคิด 0.5 กก./วัน เฉพาะลูกโคต่ำกว่า 3 เดือน</p><p><b>การหาสูตร</b><br>แร่ธาตุคงที่ 2% ส่วนที่เหลือแบ่งทีละ 5% ของส่วนนี้ ตัดสูตรที่เกินเพดาน แล้วเลือกสูตรถูกที่สุดที่ผ่าน CP และ TDN ขั้นต่ำ โดย CP เกินเกณฑ์ไม่เกิน 5 จุด</p></div>
     <div class="card"><h2>รอผู้เชี่ยวชาญยืนยัน</h2><ul><li>ค่าโภชนะและเพดานการใช้วัตถุดิบแต่ละชนิด</li><li>การคิดเกณฑ์ CP และ TDN ต่อวัตถุแห้ง</li><li>TDN 65% ของโคแห้งนม (คู่มือระบุเพียงต่ำกว่า 70%)</li><li>อาหารหยาบขั้นต่ำ 40% ของ DMI ในโครีดนม</li><li>การใช้ค่ากลางของช่วงปริมาณอาหารข้นในคู่มือ</li><li>การใช้ FCM แทนน้ำนมจริงในการคำนวณอาหารข้น</li><li>เกณฑ์เตือนอาหารข้นเกิน 55%</li></ul></div>
     <div class="card"><h2>แหล่งอ้างอิง</h2><p>กรมปศุสัตว์. (2567). <a href="https://breeding.dld.go.th/images/Manual/2567/Manual_Dairycattle_67.pdf" target="_blank" rel="noopener">คู่มือปฏิบัติงานโคนม</a></p></div></div></div>`
 };
@@ -411,7 +415,7 @@ function syncAssess() {
   const bad = badTrial(); if (!$('tStage')) return;
   Object.keys(LIMIT).forEach(k => $('t-' + k) && $('t-' + k).setAttribute('aria-invalid', bad.includes(k)));
   $('tErr').textContent = bad.map(k => `${LIMIT[k][2]}ต้องอยู่ระหว่าง ${LIMIT[k][0]}–${LIMIT[k][1]}`).join(', ');
-  const s = bad.length ? null : F.standard(trial), ch = JSON.stringify(trial) !== base, reg = db.cows.find(x => x.id === db.sel), av = reg && milkOn(trial) ? milkAvg(reg) : null;
+  const fr = bad.length ? null : F.ration(trial, db.ings, db.rough, strat(db.strat)), s = fr && fr.std, ch = JSON.stringify(trial) !== base, reg = db.cows.find(x => x.id === db.sel), av = reg && milkOn(trial) ? milkAvg(reg) : null;
   $('tStage').innerHTML = s ? `${S(s.stage, 48)}<span><b>${F.STAGES[s.stage]}</b><br>${lab('mix', fmt(s.kg) + ' กก./วัน')}</span><small>CP ≥${s.cp}%<br>TDN ≥${s.tdn}%</small>` : I('warn');
   $('tNote').textContent = ch ? 'ทดลองอยู่ ทะเบียนไม่เปลี่ยน' : av ? `น้ำนมเฉลี่ยจากบันทึก ${av.days} วัน` : ''; $('tReset').style.visibility = ch ? 'visible' : 'hidden';
 }
@@ -433,7 +437,7 @@ function saveCow(then) {
 }
 function report() {
   const h = herd(mine()), u = me();
-  return ['รายงานต้นทุนอาหารโคนม', new Date().toLocaleDateString('th-TH', { dateStyle: 'long' }), `ผู้จัดทำ: ${u.name}${u.role === 'admin' ? '' : ' (เฉพาะโคที่ตนบันทึก)'}`, `สูตร: ${strat(db.hStrat).name} / อาหารหยาบ: ${ing(db.hRough).name}`, '',
+  return ['รายงานต้นทุนอาหารโคนม', new Date().toLocaleDateString('th-TH', { dateStyle: 'long' }), `ผู้จัดทำ: ${u.name}${u.role === 'admin' ? '' : ' (เฉพาะโคที่ตนบันทึก)'}`, `ปริมาณอาหารโครีดนม: ${PLANS[db.plan]}`, `สูตร: ${strat(db.hStrat).name} / อาหารหยาบ: ${ing(db.hRough).name}`, '',
     `ต้นทุน${u.role === 'admin' ? 'ทั้งฝูง' : 'รวม'} ${fmt(h.cost)} บาท/วัน (${h.counted} ตัว)`, `เฉลี่ยต่อตัว ${fmt(h.cost / h.counted)} บาท/วัน`, ...(h.milk ? [`ต่อน้ำนม 1 กก. ${fmt(h.cost / h.milk)} บาท (รวมค่าอาหารทั้งฝูง)`] : []), ...(h.milk && db.milkPrice ? [`ขายนม ${fmt(h.milk * db.milkPrice)} บาท/วัน เหลือหลังหักค่าอาหาร ${fmt(h.milk * db.milkPrice - h.cost)} บาท/วัน (ยังไม่หักต้นทุนอื่น)`] : []),
     ...(h.failed ? [`ไม่รวมโค ${h.failed} ตัวที่ไม่มีสูตรผ่านเกณฑ์`] : []), '', 'ค่าอาหารแยกตามระยะ', ...stageRows(h).map(s => `- ${s.name} ${s.n} ตัว: ${fmt(s.cost)} บาท/วัน`),
     '', 'วัตถุดิบที่ต้องเตรียมใน 30 วัน', ...needRows(h).map(n => `- ${n.ing.name}: ${fmt(n.kg * 30, 1)} กก. (${fmt(n.cost * 30, 0)} บาท)`),
@@ -462,6 +466,7 @@ const ACT = {
   edit(v) { startForm(v); go('cowform'); },
   fstatus(v) { draft.status = v; return true; },
   tstatus(v) { trial.status = v; if (v !== 'milking' && days === 305) days = 30; return true; }, treset() { loadTrial(); return true; },
+  plan(v) { db.plan = v; save(); return true; }, hplan(v) { db.plan = v; save(); return true; },
   rough(v) { db.rough = v; save(); return true; }, strat(v) { db.strat = v; save(); return true; },
   result() { const b = badTrial(); if (b.length) $('t-' + b[0]).focus(); else go('result'); },
   heads(v) { heads = Math.max(1, Math.min(999, heads + +v)); return true; }, days(v) { days = +v; return true; },

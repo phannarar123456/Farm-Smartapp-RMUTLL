@@ -77,11 +77,13 @@
     return { items, price: best.price, dm: best.dm, cp: best.cp, tdn: best.tdn };
   }
 
+  // strat.plan = 'ratio': โครีดนมได้อาหารข้น 40% หยาบ 60% ของวัตถุแห้ง (ข้อมูลภาคสนาม) ถ้าไม่ระบุใช้ปริมาณตามน้ำนมจากคู่มือ
   function ration(cow, ings, roughId, strat, cache) {
-    const std = standard(cow), key = [std.cp, std.tdn, strat.id].join();
+    let std = standard(cow); const manualKg = std.kg, key = [std.cp, std.tdn, strat.id].join();
     let f = cache && cache[key];
     if (f === undefined) { f = formulate(ings, std, strat); if (cache) cache[key] = f; }
     if (!f) return { std, ok: false };
+    if (strat.plan === 'ratio' && std.stage === 'milking') std = { ...std, kg: cow.weight * 0.03 * 0.4 / (f.dm / 100) };
     const rough = ings.find(i => i.id === roughId);
     const items = f.items.map(x => { const kg = std.kg * x.pct / 100; return { ing: x.ing, pct: x.pct, kg, cost: kg * x.ing.price }; });
     const dmi = cow.weight * 0.03, concDm = std.kg * f.dm / 100;
@@ -90,7 +92,7 @@
     const roughKg = roughDm / (rough.dm / 100), totalDm = concDm + milkDm + roughDm;
     const concCost = std.kg * f.price, roughCost = roughKg * rough.price, cost = concCost + roughCost;
     const milk = std.stage === 'milking' ? cow.milk : 0;
-    return { std, ok: true, f, items, rough, roughKg, roughCost, concCost, cost, dmi, totalDm,
+    return { std, manualKg, ok: true, f, items, rough, roughKg, roughCost, concCost, cost, dmi, totalDm,
       concShare: concDm / totalDm * 100, cpAll: (concDm * f.cp + roughDm * rough.cp) / (concDm + roughDm), dmPctBw: totalDm / cow.weight * 100,
       milk, perMilk: milk > 0 ? cost / milk : null, perLactation: milk > 0 ? cost * 305 : null };
   }

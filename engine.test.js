@@ -41,4 +41,10 @@ const plan = F.seasonPlan(cow, F.INGREDIENTS, F.STRATEGIES[0]);
 assert.strictEqual(plan.length, 12);
 plan.forEach(p => { assert(p.r); [...p.r.items.map(x => x.ing), p.r.rough].forEach(i => assert(i.months[p.m] || p.stock.includes(i))); });
 assert.strictEqual(plan[11].stock.length, 0); assert(plan[6].stock.length > 0);
+// แบบ 60:40: โค 500 กก. กินวัตถุแห้ง 15 กก. = หยาบ 9 + ข้น 6
+const half = F.ration({ ...cow, weight: 500 }, F.INGREDIENTS, 'silage', { ...F.STRATEGIES[0], plan: 'ratio' });
+near(half.totalDm, 15, 1e-9); near(half.concShare, 40, 1e-9); near(half.roughKg * .28, 9, 1e-9); near(half.std.kg * half.f.dm / 100, 6, 1e-9);
+near(half.items.reduce((a, i) => a + i.kg, 0), half.std.kg, 1e-9);
+const dryCow = { status: 'dry', age: 60, weight: 550, milk: 0, fat: 0 };
+near(F.ration(dryCow, F.INGREDIENTS, 'silage', { ...F.STRATEGIES[0], plan: 'ratio' }).std.kg, 3.5, 1e-9);
 console.log('ผ่านทั้งหมด');
