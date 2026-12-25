@@ -49,6 +49,7 @@ if (!(db.milkPrice > 0)) db.milkPrice = null;
 if (!Array.isArray(db.roughs) || !db.roughs.length) db.roughs = [db.rough || 'silage'];
 if (!Array.isArray(db.lowRoughs)) db.lowRoughs = null;
 if (!Array.isArray(db.noConc)) db.noConc = [];
+if (![25, 50, 75].includes(db.grazePct)) db.grazePct = null; // หญ้าที่กินเองเป็น % ของอาหารหยาบ (null = ตามเดือน)
 if (!db.fed || typeof db.fed !== 'object') db.fed = {}; // อาหารที่ให้จริงของโคแต่ละตัว { รหัสโค: { วัตถุดิบ: กก./วัน } }
 // อาหารข้นสำเร็จรูป: cp โปรตีนข้างถุง % kg น้ำหนักต่อกระสอบ cost บาทต่อกระสอบ ค่าเริ่มต้นอ่านจากรูปกระสอบที่ผู้วิจัยส่งมา
 if (!db.bag || typeof db.bag !== 'object') db.bag = newBag();
@@ -81,8 +82,12 @@ const ing = id => db.ings.find(i => i.id === id), isLow = () => db.plan === 'low
 const strat = id => ({ ...F.STRATEGIES.find(s => s.id === id), ...(isLow() ? { plan: 'ratio', graze: F.grazeShare(month()), lowRough: F.cheapRough(db.ings, month()) } : { plan: db.plan }) });
 const concs = () => db.ings.filter(i => i.type === 'conc' && i.on), onlyConc = () => concs().map(i => i.id).filter(id => !db.noConc.includes(id));
 const byBag = () => db.concBy === 'bag', bagPrice = () => db.bag.cost > 0 ? db.bag.cost / db.bag.kg : 0;
-const lowPick = () => isLow() && F.stageOf(trial) !== 'calf', roughSel = () => lowPick() ? db.lowRoughs || [F.cheapRough(db.ings, month())] : db.roughs;
-const myStrat = id => ({ ...strat(id), lowRough: null, only: onlyConc(), bag: byBag() ? bagIng() : null }), myRation = id => F.ration(trial, db.ings, roughSel(), myStrat(id)); // ใช้เฉพาะหน้าสูตร ตามที่ติ๊ก
+const lowPick = () => isLow() && F.stageOf(trial) !== 'calf', isCalf = () => F.stageOf(trial) === 'calf';
+// 'grass' = กินหญ้าเอง แบบทุนต่ำมีเสมอ ลูกโคไม่มี
+const roughTicks = () => lowPick() ? ['grass', ...(db.lowRoughs || [F.cheapRough(db.ings, month())]).filter(x => x !== 'grass')] : isCalf() ? (l => l.length ? l : [db.hRough])(db.roughs.filter(x => x !== 'grass')) : db.roughs;
+const roughSel = () => roughTicks().filter(x => x !== 'grass'), grazeNow = () => db.grazePct || F.grazeShare(month()) * 100;
+const myGraze = () => !roughTicks().includes('grass') ? 0 : roughSel().length ? grazeNow() / 100 : 1;
+const myStrat = id => ({ ...strat(id), lowRough: null, graze: myGraze(), only: onlyConc(), bag: byBag() ? bagIng() : null }), myRation = id => F.ration(trial, db.ings, roughSel(), myStrat(id)); // ใช้เฉพาะหน้าสูตร ตามที่ติ๊ก
 const roughs = () => db.ings.filter(i => i.type === 'rough');
 const milkAvg = c => c.status === 'milking' ? F.milkAverage(db.log, c.id, iso(new Date())) : null;
 const milkOf = c => { const a = milkAvg(c); return a ? a.kg : c.milk; }; // ใช้น้ำนมจริงที่บันทึกก่อน ถ้าไม่มีจึงใช้ค่าในทะเบียน
@@ -140,7 +145,7 @@ const barRow = (pic, name, v, p) => `<div class="barrow">${pic}<div class="grow"
 const PLANS = { ratio: 'หยาบ 60 : ข้น 40', manual: 'ตามน้ำนม (คู่มือ)', low: 'ทุนต่ำ กินหญ้าเอง' };
 const planSeg = (act, milking = true) => seg(act, milking ? rows(PLANS) : [{ id: isLow() ? 'ratio' : db.plan, name: 'ปกติ' }, { id: 'low', name: PLANS.low }], db.plan);
 const grazePct = () => fmt(F.grazeShare(month()) * 100, 0);
-const tickTiles = (act, list, on) => `<div class="pics">${list.map(g => { const yes = on.includes(g.id), rare = !g.months[month()]; return `<button type="button" class="pic" data-act="${act}" data-v="${g.id}" id="${act}-${g.id}" aria-pressed="${yes}" title="${g.name}${rare ? ' หายากเดือนนี้' : ''}">${P(g.id)}<i class="tick">${yes ? I('ok') : ''}</i>${rare ? `<i class="no" title="หายากเดือนนี้">${I('warn')}</i>` : ''}<span>${g.name.replace('หญ้าเนเปียร์สด', 'เนเปียร์')}${rare ? '<span class="vh"> หายากเดือนนี้</span>' : ''}</span></button>`; }).join('')}</div>`;
+const tickTiles = (act, list, on) => `<div class="pics">${list.map(g => { const yes = on.includes(g.id), rare = !g.months[month()]; return `<button type="button" class="pic" data-act="${act}" data-v="${g.id}" id="${act}-${g.id}" aria-pressed="${yes}" title="${g.name}${rare ? ' หายากเดือนนี้' : ''}">${FP(g.id)}<i class="tick">${yes ? I('ok') : ''}</i>${rare ? `<i class="no" title="หายากเดือนนี้">${I('warn')}</i>` : ''}<span>${g.name.replace('หญ้าเนเปียร์สด', 'เนเปียร์')}${rare ? '<span class="vh"> หายากเดือนนี้</span>' : ''}</span></button>`; }).join('')}</div>`;
 // ข้อความเมื่อของที่ติ๊กไว้ทำสูตรไม่ได้
 function lackBox() {
   const add = F.unlock(trial, db.ings, myStrat(db.strat)); if (!add) return '';
@@ -269,9 +274,9 @@ const PAGES = {
     <div class="card" style="margin-top:16px"><select id="tCow" aria-label="เลือกโค">${db.cows.length ? opts(db.cows.map(c => ({ id: c.id, name: `${c.tag} ${c.name}` })), db.sel) : '<option>ยังไม่มีโค</option>'}</select>
     ${statTiles('tstatus', trial.status)}
     <div class="two">${f('weight', 'weight', 'น้ำหนัก กก.')}${f('age', 'cal', 'อายุ เดือน')}${milkOn(trial) ? f('milk', 'drop', 'นม กก./วัน') + f('fat', 'pct', 'ไขมันนม %') : ''}</div><p class="err" id="tErr" role="alert"></p></div>
-    <div class="card" style="margin-top:16px"><h2>${lab('leaf', 'อาหารหยาบ')}</h2>${lowPick() ? `<p class="mute">วัวกินหญ้าเอง ${grazePct()}% ติ๊กของที่เสริม</p>` : ''}${tickTiles('rough', roughs(), roughSel())}
+    <div class="card" style="margin-top:16px"><h2>${lab('leaf', 'อาหารหยาบ')}</h2>${tickTiles('rough', [...(isCalf() ? [] : [{ ...GRAZE, name: 'กินหญ้าเอง', months: Array(12).fill(true) }]), ...roughs()], roughTicks())}${!roughTicks().includes('grass') ? '' : roughSel().length ? `<p class="mute" style="margin-top:12px">วัวกินหญ้าเองได้กี่ส่วนของอาหารหยาบ</p>${seg('grazepct', [[25, 'น้อย 25%'], [50, 'ครึ่ง 50%'], [75, 'มาก 75%']].map(([id, name]) => ({ id, name })), grazeNow())}` : `<p class="il short">${I('warn')}คิดว่าวัวได้หญ้าเองจนอิ่ม ถ้าไม่อิ่มให้ติ๊กของเสริม</p>`}
     <div class="between" style="margin-top:18px"><h2 style="margin:0">${lab('mix', 'อาหารข้น')}</h2>${!byBag() && db.noConc.length ? '<button type="button" class="link" id="concall" data-act="concall">ใช้ทั้งหมด</button>' : ''}</div>${seg('concby', [{ id: 'mix', name: 'ผสมเอง' }, { id: 'bag', name: 'สำเร็จรูป' }], db.concBy)}${byBag() ? `<div class="bagcard">${FP('bag', 72)}${bagFields()}</div>` : tickTiles('conc', concs(), onlyConc())}
-    ${info('ติ๊กได้หลายอย่าง อาหารหยาบหลายชนิดแบ่งเท่ากันตามวัตถุแห้ง<br>อาหารข้น ระบบเลือกสัดส่วนที่ถูกที่สุดจากของที่ติ๊กและผ่านเกณฑ์ บางอย่างที่ติ๊กอาจไม่ถูกใช้เพราะแพงกว่า แร่ธาตุใส่ให้ 2% เสมอ<br>อาหารข้นสำเร็จรูป ใส่โปรตีน น้ำหนัก และราคาตามกระสอบ ระบบสมมติความชื้น 12% และพลังงาน TDN 70% เพราะข้างถุงไม่ได้บอก<br>เครื่องหมายเตือนคือหายากเดือนนี้ การเลือกนี้ใช้กับหน้าสูตรเท่านั้น หน้าต้นทุนเลือกแยก')}</div><div id="tLack"></div>
+    ${info('ติ๊กได้หลายอย่าง อาหารหยาบหลายชนิดแบ่งเท่ากันตามวัตถุแห้ง<br>กินหญ้าเอง คิดค่าหญ้า 0 บาท ถ้ายังไม่เลือกสัดส่วน ใช้ค่าตามเดือน (มิ.ย.–พ.ย. 50% ธ.ค.–พ.ค. 25%) เป็นค่าประมาณ<br>อาหารข้น ระบบเลือกสัดส่วนที่ถูกที่สุดจากของที่ติ๊กและผ่านเกณฑ์ บางอย่างที่ติ๊กอาจไม่ถูกใช้เพราะแพงกว่า แร่ธาตุใส่ให้ 2% เสมอ<br>อาหารข้นสำเร็จรูป ใส่โปรตีน น้ำหนัก และราคาตามกระสอบ ระบบสมมติความชื้น 12% และพลังงาน TDN 70% เพราะข้างถุงไม่ได้บอก<br>เครื่องหมายเตือนคือหายากเดือนนี้ การเลือกนี้ใช้กับหน้าสูตรเท่านั้น หน้าต้นทุนเลือกแยก')}</div><div id="tLack"></div>
     <div class="need" id="tStage"></div><p class="mute" id="tNote" style="text-align:center"></p>
     <button class="cta" style="margin-top:12px" data-act="result">ดูสูตร${I('next')}</button><a class="ghost" id="toCheck" style="margin-top:12px" href="#check">${I('check')}เช็กอาหารที่ให้อยู่</a></div>`;
   },
@@ -290,7 +295,7 @@ const PAGES = {
       ${r.graze ? `<div class="rough">${P('napier', 56)}<span class="grow">แทะเล็มเอง<br><b>ราว ${fmt(r.grazeKg, 0)} กก.สด</b></span><b>0 ฿</b></div>` : ''}
       ${r.roughs.map(x => `<div class="rough">${P(x.ing.id, 56)}<span class="grow">${r.graze ? 'เสริม' : ''}${x.ing.name}<br><b>${fmt(x.kg)} กก.</b></span><b>${fmt(x.cost)} ฿</b></div>`).join('')}
       <div class="total"><span class="il">${I('coin')}${noPx ? 'เฉพาะหยาบ' : 'ต่อวัน'}</span><b>${fmt(r.cost)} ฿</b></div>${noPx ? NOPRICE() : ''}${byBag() && !noPx ? versus(r) : ''}
-      ${m ? `<div class="meal"><b>ต่อมื้อ</b><span class="il">${I('leaf')}${r.graze ? 'เสริมหยาบ' : 'หยาบ'} <b>${fmt(r.roughKg / 2, 1)} กก.</b></span><span class="il">${I('mix')}ข้น <b>${fmt(r.std.kg / 2, 1)} กก.</b></span></div>` : ''}${r.graze ? `<p class="il short">${I('warn')}ถ้าหญ้าในแปลงน้อย ต้องเสริมเพิ่ม</p>` : ''}${info((r.graze ? `แบบทุนต่ำคิดว่าวัวแทะเล็มเองได้ ${grazePct()}% ของอาหารหยาบในเดือนนี้ (มิ.ย.–พ.ย. 50% ธ.ค.–พ.ค. 25%) เป็นค่าสมมติ รอผู้เชี่ยวชาญยืนยัน ค่าหญ้าคิด 0 บาท ยังไม่รวมค่าแรงและค่าแปลงหญ้า<br>` : '') + 'ต่อมื้อคิดจากวันละ 2 มื้อ เป็นน้ำหนักที่ตักจริง ไม่ใช่วัตถุแห้ง<br>' + NOTE.stratAll + '<br>ปริมาณและราคาคิดต่อตัวต่อวัน ยอดรวมอาจต่างเล็กน้อยเพราะการปัดเศษ')}</div></div>
+      ${m ? `<div class="meal"><b>ต่อมื้อ</b>${r.roughs.length ? `<span class="il">${I('leaf')}${r.graze ? 'เสริมหยาบ' : 'หยาบ'} <b>${fmt(r.roughKg / 2, 1)} กก.</b></span>` : ''}<span class="il">${I('mix')}ข้น <b>${fmt(r.std.kg / 2, 1)} กก.</b></span></div>` : ''}${r.graze ? `<p class="il short">${I('warn')}ถ้าหญ้าในแปลงน้อย ต้องเสริมเพิ่ม</p>` : ''}${info((r.graze ? `คิดว่าวัวแทะเล็มเองได้ ${fmt(r.graze * 100, 0)}% ของอาหารหยาบ เป็นค่าประมาณ รอผู้เชี่ยวชาญยืนยัน ค่าหญ้าคิด 0 บาท ยังไม่รวมค่าแรงและค่าแปลงหญ้า<br>` : '') + 'ต่อมื้อคิดจากวันละ 2 มื้อ เป็นน้ำหนักที่ตักจริง ไม่ใช่วัตถุแห้ง<br>' + NOTE.stratAll + '<br>ปริมาณและราคาคิดต่อตัวต่อวัน ยอดรวมอาจต่างเล็กน้อยเพราะการปัดเศษ')}</div></div>
     <div><div class="card rings">${ring('CP', r.f.cp, r.std.cp)}${ring('TDN', r.f.tdn, r.std.tdn)}<div class="ring"><span class="disc">${I('bag')}<b>${fmt(r.totalDm, 1)}</b>กก.</span><span>กินได้ ${fmt(r.dmPctBw, 1)}%</span></div>${info('CP คือโปรตีน TDN คือพลังงาน คิดเป็นร้อยละของวัตถุแห้งในอาหารข้น วงขวาคือวัตถุแห้งที่กินต่อวัน และเทียบเป็นร้อยละของน้ำหนักตัว' + (byBag() ? '<br>โปรตีนข้างถุงคิดต่อน้ำหนักที่ตัก จึงแปลงเป็นต่อวัตถุแห้งก่อนเทียบเกณฑ์ ส่วน TDN 70% เป็นค่าสมมติ' : ''))}</div>
       ${m ? `<div class="card"><div class="between"><span class="il">${I('leaf')}หยาบ <b>${fmt(100 - r.concShare, 0)}%</b></span><span class="il">${I('mix')}ข้น <b>${fmt(r.concShare, 0)}%</b></span></div><div class="ratio" role="img" aria-label="อาหารหยาบ ${fmt(100 - r.concShare, 0)}% อาหารข้น ${fmt(r.concShare, 0)}% เป้าหมาย 60 ต่อ 40"><i style="width:${100 - r.concShare}%"></i><em></em></div><div class="between"><small>เป้า 60:40</small><small>โปรตีนรวมทั้งมื้อ ${fmt(r.cpAll, 1)}%</small></div><p class="mute">คู่มือแนะนำอาหารข้น ${fmt(r.manualKg, 1)} กก. สูตรนี้ให้ ${fmt(r.std.kg, 1)} กก.</p>${db.plan !== 'manual' && r.std.kg < r.manualKg * .9 ? `<p class="il short">${I('warn')}น้อยกว่าคู่มือ อาจไม่พอกับน้ำนมที่ให้</p>` : ''}${info('วัตถุแห้งที่กินคิด 3% ของน้ำหนักตัว โค 500 กก. กิน 15 กก./วัน เป็นหยาบ 9 กก. ข้น 6 กก. น้ำหนักที่ตักจริงมากกว่านี้เพราะอาหารมีน้ำอยู่ด้วย<br>แบบ 60:40 มาจากข้อมูลภาคสนาม ใช้กับโครีดนมเท่านั้น ระยะอื่นใช้ปริมาณตามคู่มือ')}</div>` : ''}
       ${noPx ? '' : `<div class="card"><div class="between">${S(stage, 48)}<div class="count"><button class="round" id="less" data-act="heads" data-v="-1" aria-label="ลดจำนวนโค"${heads < 2 ? ' disabled' : ''}>−</button><b>${heads} ตัว</b><button class="round g" id="more" data-act="heads" data-v="1" aria-label="เพิ่มจำนวนโค">+</button></div></div>
@@ -549,10 +554,12 @@ const ACT = {
   tstatus(v) { trial.status = v; if (v !== 'milking' && days === 305) days = 30; return true; }, treset() { loadTrial(); return true; },
   plan(v) { db.plan = v; save(); return true; }, hplan(v) { db.plan = v; save(); return true; },
   rough(v) {
-    const a = roughSel(), next = a.includes(v) ? a.filter(x => x !== v) : [...a, v];
+    if (v === 'grass' && lowPick()) { toast('แบบทุนต่ำรวมกินหญ้าเองไว้แล้ว ถ้าไม่ปล่อยหญ้าให้เปลี่ยนแบบในหน้าดูสูตร'); return; }
+    const a = roughTicks(), next = a.includes(v) ? a.filter(x => x !== v) : [...a, v];
     if (!next.length) { toast('ต้องมีอาหารหยาบอย่างน้อย 1 ชนิด'); return; }
-    if (lowPick()) db.lowRoughs = next; else db.roughs = next; save(); return true;
+    if (lowPick()) db.lowRoughs = next; else db.roughs = isCalf() && db.roughs.includes('grass') ? ['grass', ...next] : next; save(); return true;
   },
+  grazepct(v) { db.grazePct = +v; save(); return true; },
   conc(v) { db.noConc = db.noConc.includes(v) ? db.noConc.filter(x => x !== v) : [...db.noConc, v]; save(); return true; },
   concby(v) { db.concBy = v; save(); return true; },
   concall() { db.noConc = []; save(); return true; },

@@ -96,8 +96,8 @@
     if (f === undefined) { f = formulate(ings, std, strat); if (cache) cache[key] = f; }
     if (!f) return { std, ok: false };
     if (strat.plan === 'ratio' && std.stage === 'milking') std = { ...std, kg: cow.weight * 0.03 * 0.4 / (f.dm / 100) };
-    const calf = std.stage === 'calf', graze = calf ? 0 : strat.graze || 0;
-    const pick = [].concat(!calf && strat.lowRough || roughId), rs = ings.filter(i => pick.includes(i.id)), rough = rs[0], roughCp = rs.reduce((a, i) => a + i.cp, 0) / rs.length;
+    const calf = std.stage === 'calf', want = calf ? 0 : strat.graze || 0;
+    const pick = [].concat(!calf && strat.lowRough || roughId), rs = ings.filter(i => pick.includes(i.id)), rough = rs[0], roughCp = rs.reduce((a, i) => a + i.cp, 0) / (rs.length || 1), graze = rs.length ? want : 1; // ไม่มีของเสริม = กินหญ้าเองทั้งหมด
     const items = f.items.map(x => { const kg = std.kg * x.pct / 100; return { ing: x.ing, pct: x.pct, kg, cost: kg * x.ing.price }; });
     const dmi = cow.weight * 0.03, concDm = std.kg * f.dm / 100;
     const milkDm = std.stage === 'calf' && cow.age < 3 ? 0.5 : 0;

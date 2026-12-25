@@ -71,6 +71,10 @@ for (const only of [[], ['cassava', 'corn'], ['soy']]) { const add = F.unlock(co
 const sack = { id: 'bag', name: 'x', type: 'conc', price: 14, dm: 88, cp: 18 / .88, tdn: 70 }, cc = {}, sb = F.ration({ ...cow, weight: 500 }, F.INGREDIENTS, 'silage', { ...cheap, plan: 'ratio', bag: sack }, cc);
 near(sb.std.kg, 6 / .88, 1e-9); near(sb.concCost, 6 / .88 * 14, 1e-9); near(sb.totalDm, 15, 1e-9); near(sb.concShare, 40, 1e-9); near(sb.cpAll, (6 * 18 / .88 + 9 * 8) / 15, 1e-9);
 assert.strictEqual(sb.items.length, 1); assert.deepStrictEqual(cc, {});
+// กินหญ้าเองทั้งหมด: ไม่มีค่าอาหารหยาบ วัตถุแห้งรวมเท่าเดิม
+const allGrass = F.ration({ ...cow, weight: 500 }, F.INGREDIENTS, [], { ...cheap, plan: 'ratio', graze: 1 });
+near(allGrass.cost, allGrass.concCost, 1e-9); near(allGrass.totalDm, 15, 1e-9); near(allGrass.grazeKg, 9 / .25, 1e-9); near(allGrass.cpAll, (6 * allGrass.f.cp + 9 * 8) / 15, 1e-9);
+assert.strictEqual(allGrass.roughs.length, 0); assert.strictEqual(allGrass.roughKg, 0);
 // เช็กอาหารที่ให้จริง
 F.simplex([[-1, -1], [1, 0]], [-4, 3], [1, 2]).forEach((v, i) => near(v, [3, 1][i], 1e-9)); // x+y≥4, x≤3 ต่ำสุด x+2y
 assert.strictEqual(F.simplex([[1], [-1]], [1, -2], [1]), null);
