@@ -44,6 +44,10 @@ if (!db || !Array.isArray(db.cows) || !Array.isArray(db.ings) || !Array.isArray(
 if (!Array.isArray(db.log)) db.log = []; // ข้อมูลที่บันทึกก่อนมีหน้ารีดนม
 if (!Array.isArray(db.prices)) db.prices = [];
 if (!(db.milkPrice > 0)) db.milkPrice = null;
+// วัตถุดิบที่ติ๊กในหน้าสูตร: roughs แบบปกติ lowRoughs แบบทุนต่ำ (null = ให้ระบบเลือกถูกสุด) noConc อาหารข้นที่ไม่ใช้
+if (!Array.isArray(db.roughs) || !db.roughs.length) db.roughs = [db.rough || 'silage'];
+if (!Array.isArray(db.lowRoughs)) db.lowRoughs = null;
+if (!Array.isArray(db.noConc)) db.noConc = [];
 if (!db.fed || typeof db.fed !== 'object') db.fed = {}; // อาหารที่ให้จริงของโคแต่ละตัว { รหัสโค: { วัตถุดิบ: กก./วัน } }
 if (!db.bag || typeof db.bag !== 'object') db.bag = { cp: 16, price: '' };
 if (db.plan !== 'manual' && db.plan !== 'low') db.plan = 'ratio'; // ratio = หยาบ 60 : ข้น 40, manual = ตามน้ำนมจากคู่มือ, low = 60:40 แบบกินหญ้าเองและเสริมหยาบถูกสุด
@@ -71,6 +75,9 @@ const opts = (list, val) => list.map(o => `<option value="${esc(o.id)}"${o.id ==
 const rows = o => Object.entries(o).map(([id, name]) => ({ id, name }));
 const ing = id => db.ings.find(i => i.id === id), isLow = () => db.plan === 'low';
 const strat = id => ({ ...F.STRATEGIES.find(s => s.id === id), ...(isLow() ? { plan: 'ratio', graze: F.grazeShare(month()), lowRough: F.cheapRough(db.ings, month()) } : { plan: db.plan }) });
+const concs = () => db.ings.filter(i => i.type === 'conc' && i.on), onlyConc = () => concs().map(i => i.id).filter(id => !db.noConc.includes(id));
+const lowPick = () => isLow() && F.stageOf(trial) !== 'calf', roughSel = () => lowPick() ? db.lowRoughs || [F.cheapRough(db.ings, month())] : db.roughs;
+const myStrat = id => ({ ...strat(id), lowRough: null, only: onlyConc() }), myRation = id => F.ration(trial, db.ings, roughSel(), myStrat(id)); // ใช้เฉพาะหน้าสูตร ตามที่ติ๊ก
 const roughs = () => db.ings.filter(i => i.type === 'rough');
 const milkAvg = c => c.status === 'milking' ? F.milkAverage(db.log, c.id, iso(new Date())) : null;
 const milkOf = c => { const a = milkAvg(c); return a ? a.kg : c.milk; }; // ใช้น้ำนมจริงที่บันทึกก่อน ถ้าไม่มีจึงใช้ค่าในทะเบียน
@@ -128,6 +135,12 @@ const barRow = (pic, name, v, p) => `<div class="barrow">${pic}<div class="grow"
 const PLANS = { ratio: 'หยาบ 60 : ข้น 40', manual: 'ตามน้ำนม (คู่มือ)', low: 'ทุนต่ำ กินหญ้าเอง' };
 const planSeg = (act, milking = true) => seg(act, milking ? rows(PLANS) : [{ id: isLow() ? 'ratio' : db.plan, name: 'ปกติ' }, { id: 'low', name: PLANS.low }], db.plan);
 const grazePct = () => fmt(F.grazeShare(month()) * 100, 0);
+const tickTiles = (act, list, on) => `<div class="pics">${list.map(g => { const yes = on.includes(g.id), rare = !g.months[month()]; return `<button type="button" class="pic" data-act="${act}" data-v="${g.id}" id="${act}-${g.id}" aria-pressed="${yes}" title="${g.name}${rare ? ' หายากเดือนนี้' : ''}">${P(g.id)}<i class="tick">${yes ? I('ok') : ''}</i>${rare ? `<i class="no" title="หายากเดือนนี้">${I('warn')}</i>` : ''}<span>${g.name.replace('หญ้าเนเปียร์สด', 'เนเปียร์')}${rare ? '<span class="vh"> หายากเดือนนี้</span>' : ''}</span></button>`; }).join('')}</div>`;
+// ข้อความเมื่อของที่ติ๊กไว้ทำสูตรไม่ได้
+function lackBox() {
+  const add = F.unlock(trial, db.ings, myStrat(db.strat)); if (!add) return '';
+  return `<div class="card err"><p class="il">${I('warn')}ที่ติ๊กไว้ยังทำสูตรให้ผ่านเกณฑ์ไม่ได้</p><div class="sings">${add.map(g => P(g.id, 40)).join('')}</div><button class="ghost" id="addconc" data-act="addconc" data-v="${add.map(g => g.id).join()}">${I('plus')}เพิ่ม${add.map(g => g.name).join(' + ')}</button></div>`;
+}
 // แบบทุนต่ำเลือกอาหารหยาบให้เอง จึงแสดงผลแทนปุ่มเลือก
 const roughPick = (act, val) => { if (!isLow()) return roughTiles(act, val); const g = ing(F.cheapRough(db.ings, month())); return `<div class="rough">${P(g.id, 56)}<span class="grow">เสริม${g.name}<br><small>ถูกสุดเดือนนี้ ลูกโคใช้${ing(val).name}</small></span><b>${fmt(g.price)} ฿/กก.</b></div>`; };
 const NOTE = { stratAll: F.STRATEGIES.map(s => `<b>${s.name}</b> ${s.note}`).join('<br>') };
@@ -242,7 +255,9 @@ const PAGES = {
     <div class="card" style="margin-top:16px"><select id="tCow" aria-label="เลือกโค">${db.cows.length ? opts(db.cows.map(c => ({ id: c.id, name: `${c.tag} ${c.name}` })), db.sel) : '<option>ยังไม่มีโค</option>'}</select>
     ${statTiles('tstatus', trial.status)}
     <div class="two">${f('weight', 'weight', 'น้ำหนัก กก.')}${f('age', 'cal', 'อายุ เดือน')}${milkOn(trial) ? f('milk', 'drop', 'นม กก./วัน') + f('fat', 'pct', 'ไขมันนม %') : ''}</div><p class="err" id="tErr" role="alert"></p></div>
-    <div class="card" style="margin-top:16px"><h2>${lab('leaf', 'อาหารหยาบ')}</h2>${F.stageOf(trial) === 'calf' ? roughTiles('rough', db.rough) : roughPick('rough', db.rough)}</div>
+    <div class="card" style="margin-top:16px"><h2>${lab('leaf', 'อาหารหยาบ')}</h2>${lowPick() ? `<p class="mute">วัวกินหญ้าเอง ${grazePct()}% ติ๊กของที่เสริม</p>` : ''}${tickTiles('rough', roughs(), roughSel())}
+    <div class="between" style="margin-top:18px"><h2 style="margin:0">${lab('mix', 'อาหารข้น')}</h2>${db.noConc.length ? '<button type="button" class="link" id="concall" data-act="concall">ใช้ทั้งหมด</button>' : ''}</div>${tickTiles('conc', concs(), onlyConc())}
+    ${info('ติ๊กได้หลายอย่าง อาหารหยาบหลายชนิดแบ่งเท่ากันตามวัตถุแห้ง<br>อาหารข้น ระบบเลือกสัดส่วนที่ถูกที่สุดจากของที่ติ๊กและผ่านเกณฑ์ บางอย่างที่ติ๊กอาจไม่ถูกใช้เพราะแพงกว่า แร่ธาตุใส่ให้ 2% เสมอ<br>เครื่องหมายเตือนคือหายากเดือนนี้ การเลือกนี้ใช้กับหน้าสูตรเท่านั้น หน้าต้นทุนเลือกแยก')}</div><div id="tLack"></div>
     <div class="need" id="tStage"></div><p class="mute" id="tNote" style="text-align:center"></p>
     <button class="cta" style="margin-top:12px" data-act="result">ดูสูตร${I('next')}</button><a class="ghost" id="toCheck" style="margin-top:12px" href="#check">${I('check')}เช็กอาหารที่ให้อยู่</a></div>`;
   },
@@ -250,8 +265,8 @@ const PAGES = {
   result() {
     if (!trial) loadTrial();
     if (badTrial().length) { location.replace('#assess'); return ''; }
-    const c = db.cows.find(x => x.id === db.sel), all = Object.fromEntries(F.STRATEGIES.map(s => [s.id, F.ration(trial, db.ings, db.rough, strat(s.id))])), r = all[db.strat], m = milkOn(trial), stage = F.stageOf(trial);
-    const rare = r.ok ? [...r.items.map(i => i.ing), r.rough].filter(i => !i.months[month()]) : [];
+    const c = db.cows.find(x => x.id === db.sel), all = Object.fromEntries(F.STRATEGIES.map(s => [s.id, myRation(s.id)])), r = all[db.strat], m = milkOn(trial), stage = F.stageOf(trial);
+    const rare = r.ok ? [...r.items, ...r.roughs].map(i => i.ing).filter(i => !i.months[month()]) : [];
     return `${topBar(c ? `${esc(c.tag)} ${esc(c.name)}` : 'โคทดลอง', 'assess')}
     <div class="cols"><div><div class="card hero row"><span class="face">${S(stage, 72)}</span><div class="grow"><strong>${F.STAGES[stage]}</strong>${JSON.stringify(trial) !== base ? ' <span class="tag a">ทดลอง</span>' : ''}
       <div class="meta">${val('weight', fmt(trial.weight, 0) + ' กก.', 'น้ำหนัก')}${val('cal', fmt(trial.age, trial.age % 1 ? 1 : 0) + ' ด.', 'อายุ')}${m ? val('drop', fmt(trial.milk, 1) + ' กก.', 'น้ำนมต่อวัน') : ''}</div></div></div>
@@ -259,7 +274,7 @@ const PAGES = {
       ${stage === 'calf' ? '' : planSeg('plan', m)}${stratTiles('strat', db.strat, s => `<b>${all[s.id].ok ? fmt(all[s.id].cost) + ' ฿' : '–'}</b>`)}
     ${r.ok ? `<div class="card"><div class="between"><h2>${lab('mix', `อาหารข้น ${fmt(r.std.kg)} กก.`)}</h2><b>${fmt(r.concCost)} ฿</b></div><div class="mixgrid">${r.items.map(i => mixTile(i.ing, fmt(i.kg), fmt(i.cost), i.pct)).join('')}</div>
       ${r.graze ? `<div class="rough">${P('napier', 56)}<span class="grow">แทะเล็มเอง<br><b>ราว ${fmt(r.grazeKg, 0)} กก.สด</b></span><b>0 ฿</b></div>` : ''}
-      <div class="rough">${P(r.rough.id, 56)}<span class="grow">${r.graze ? 'เสริม' : ''}${r.rough.name}<br><b>${fmt(r.roughKg)} กก.</b></span><b>${fmt(r.roughCost)} ฿</b></div>
+      ${r.roughs.map(x => `<div class="rough">${P(x.ing.id, 56)}<span class="grow">${r.graze ? 'เสริม' : ''}${x.ing.name}<br><b>${fmt(x.kg)} กก.</b></span><b>${fmt(x.cost)} ฿</b></div>`).join('')}
       <div class="total"><span class="il">${I('coin')}ต่อวัน</span><b>${fmt(r.cost)} ฿</b></div>
       ${m ? `<div class="meal"><b>ต่อมื้อ</b><span class="il">${I('leaf')}${r.graze ? 'เสริมหยาบ' : 'หยาบ'} <b>${fmt(r.roughKg / 2, 1)} กก.</b></span><span class="il">${I('mix')}ข้น <b>${fmt(r.std.kg / 2, 1)} กก.</b></span></div>` : ''}${r.graze ? `<p class="il short">${I('warn')}ถ้าหญ้าในแปลงน้อย ต้องเสริมเพิ่ม</p>` : ''}${info((r.graze ? `แบบทุนต่ำคิดว่าวัวแทะเล็มเองได้ ${grazePct()}% ของอาหารหยาบในเดือนนี้ (มิ.ย.–พ.ย. 50% ธ.ค.–พ.ค. 25%) เป็นค่าสมมติ รอผู้เชี่ยวชาญยืนยัน ค่าหญ้าคิด 0 บาท ยังไม่รวมค่าแรงและค่าแปลงหญ้า<br>` : '') + 'ต่อมื้อคิดจากวันละ 2 มื้อ เป็นน้ำหนักที่ตักจริง ไม่ใช่วัตถุแห้ง<br>' + NOTE.stratAll + '<br>ปริมาณและราคาคิดต่อตัวต่อวัน ยอดรวมอาจต่างเล็กน้อยเพราะการปัดเศษ')}</div></div>
     <div><div class="card rings">${ring('CP', r.f.cp, r.std.cp)}${ring('TDN', r.f.tdn, r.std.tdn)}<div class="ring"><span class="disc">${I('bag')}<b>${fmt(r.totalDm, 1)}</b>กก.</span><span>กินได้ ${fmt(r.dmPctBw, 1)}%</span></div>${info('CP คือโปรตีน TDN คือพลังงาน คิดเป็นร้อยละของวัตถุแห้งในอาหารข้น วงขวาคือวัตถุแห้งที่กินต่อวัน และเทียบเป็นร้อยละของน้ำหนักตัว')}</div>
@@ -268,7 +283,7 @@ const PAGES = {
       <div class="row">${I('cal')}<div class="grow">${seg('days', [30, 60, 90, 180, ...(m ? [305] : [])].map(d => ({ id: d, name: d })), days)}</div>วัน</div>
       <div class="total deep"><span>${I('coin')}</span><b id="sumCost">${fmt(r.cost * heads * days, 0)} ฿</b></div>
       ${m ? `<div class="vals"><div>${I('drop')}<b>${fmt(r.perMilk)} ฿</b><small>ต่อนม 1 กก.</small></div><div>${I('cal')}<b>${fmt(r.perLactation, 0)} ฿</b><small>รอบ 305 วัน</small></div></div>${info('ต้นทุนต่อรอบ 305 วันต่อตัว ยังไม่ปรับตามน้ำนมที่ลดลงช่วงปลายรอบ')}` : ''}</div>
-      <button class="ghost" data-act="gosup">${I('store')}เทียบราคา</button></div>` : (isAdmin() ? `<a class="card err row" href="#manage">${I('warn')}<span class="grow">${NOFORMULA}</span>${I('go')}</a>` : `<p class="card err">ไม่มีสูตรที่ผ่านเกณฑ์ กรุณาแจ้งผู้ดูแลระบบ</p>`) + '</div>'}</div>`;
+      <button class="ghost" data-act="gosup">${I('store')}เทียบราคา</button></div>` : lackBox() || (isAdmin() ? `<a class="card err row" href="#manage">${I('warn')}<span class="grow">${NOFORMULA}</span>${I('go')}</a>` : `<p class="card err">ไม่มีสูตรที่ผ่านเกณฑ์ กรุณาแจ้งผู้ดูแลระบบ</p>`) + '</div>'}</div>`;
   },
 
   check() {
@@ -466,8 +481,9 @@ function syncAssess() {
   const bad = badTrial(); if (!$('tStage')) return;
   Object.keys(LIMIT).forEach(k => $('t-' + k) && $('t-' + k).setAttribute('aria-invalid', bad.includes(k)));
   $('tErr').textContent = bad.map(k => `${LIMIT[k][2]}ต้องอยู่ระหว่าง ${LIMIT[k][0]}–${LIMIT[k][1]}`).join(', ');
-  const fr = bad.length ? null : F.ration(trial, db.ings, db.rough, strat(db.strat)), s = fr && fr.std, ch = JSON.stringify(trial) !== base, reg = db.cows.find(x => x.id === db.sel), av = reg && milkOn(trial) ? milkAvg(reg) : null;
+  const fr = bad.length ? null : myRation(db.strat), s = fr && fr.std, ch = JSON.stringify(trial) !== base, reg = db.cows.find(x => x.id === db.sel), av = reg && milkOn(trial) ? milkAvg(reg) : null;
   $('tStage').innerHTML = s ? `${S(s.stage, 48)}<span><b>${F.STAGES[s.stage]}</b><br>${lab('mix', fmt(s.kg) + ' กก./วัน')}</span><small>CP ≥${s.cp}%<br>TDN ≥${s.tdn}%</small>` : I('warn');
+  $('tLack').innerHTML = !fr ? '' : fr.ok ? `<div class="card"><div class="total" style="margin:0"><span class="il">${I('coin')}ต่อวัน</span><b>${fmt(fr.cost)} ฿</b></div>${fr.perMilk ? `<p class="mute">${fmt(fr.perMilk)} ฿ ต่อนม 1 กก.</p>` : ''}</div>` : lackBox();
   $('tNote').textContent = ch ? 'ทดลองอยู่ ทะเบียนไม่เปลี่ยน' : av ? `น้ำนมเฉลี่ยจากบันทึก ${av.days} วัน` : ''; $('tReset').style.visibility = ch ? 'visible' : 'hidden';
 }
 function startForm(id) {
@@ -518,7 +534,14 @@ const ACT = {
   fstatus(v) { draft.status = v; return true; },
   tstatus(v) { trial.status = v; if (v !== 'milking' && days === 305) days = 30; return true; }, treset() { loadTrial(); return true; },
   plan(v) { db.plan = v; save(); return true; }, hplan(v) { db.plan = v; save(); return true; },
-  rough(v) { db.rough = v; save(); return true; }, strat(v) { db.strat = v; save(); return true; },
+  rough(v) {
+    const a = roughSel(), next = a.includes(v) ? a.filter(x => x !== v) : [...a, v];
+    if (!next.length) { toast('ต้องมีอาหารหยาบอย่างน้อย 1 ชนิด'); return; }
+    if (lowPick()) db.lowRoughs = next; else db.roughs = next; save(); return true;
+  },
+  conc(v) { db.noConc = db.noConc.includes(v) ? db.noConc.filter(x => x !== v) : [...db.noConc, v]; save(); return true; },
+  concall() { db.noConc = []; save(); return true; },
+  addconc(v) { db.noConc = db.noConc.filter(x => !v.split(',').includes(x)); save(); return true; }, strat(v) { db.strat = v; save(); return true; },
   result() { const b = badTrial(); if (b.length) $('t-' + b[0]).focus(); else go('result'); },
   heads(v) { heads = Math.max(1, Math.min(999, heads + +v)); return true; }, days(v) { days = +v; return true; },
   ftab(v) { feedTab = v; return true; }, gosup() { feedTab = 'sup'; go('feeds'); }, supf(v) { supF = v; return true; },

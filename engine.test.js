@@ -57,6 +57,16 @@ near(lo.cpAll, (6 * lo.f.cp + 6.75 * 3.5 + 2.25 * 8) / 15, 1e-9);
 const calfLow = F.ration({ status: 'open', age: 8, weight: 180, milk: 0, fat: 0 }, F.INGREDIENTS, 'silage', low);
 assert.strictEqual(calfLow.rough.id, 'silage'); assert.strictEqual(calfLow.grazeKg, 0);
 F.seasonPlan(cow, F.INGREDIENTS, low).forEach(p => near(p.r.graze, F.grazeShare(p.m), 1e-9));
+// เลือกอาหารหยาบหลายชนิดและเลือกอาหารข้นเอง
+const cheap = F.STRATEGIES[0], one = F.ration(cow, F.INGREDIENTS, 'silage', cheap), arr = F.ration(cow, F.INGREDIENTS, ['silage'], cheap), two = F.ration(cow, F.INGREDIENTS, ['silage', 'straw'], cheap);
+assert.deepStrictEqual(arr.cost, one.cost); assert.strictEqual(two.roughs.length, 2);
+near(two.totalDm, one.totalDm, 1e-9); near(two.roughs[0].kg * .28, two.roughs[1].kg * .9, 1e-9);
+near(two.roughCost, two.roughs[0].kg * 2.5 + two.roughs[1].kg * 2.5, 1e-9); near(two.roughCp || two.cpAll, (two.concShare * two.f.cp + (100 - two.concShare) * 5.75) / 100, 1e-6);
+const h2 = F.herd([cow], F.INGREDIENTS, ['silage', 'straw'], cheap); near(Object.values(h2.need).reduce((a, x) => a + x.cost, 0), h2.cost, 1e-9);
+const pick3 = { ...cheap, only: ['cassava', 'soy', 'palm'] }, p3 = F.ration(cow, F.INGREDIENTS, 'silage', pick3);
+assert(p3.ok); assert(p3.items.every(x => ['cassava', 'soy', 'palm', 'mineral'].includes(x.ing.id))); assert(p3.f.price >= one.f.price);
+const few = { ...cheap, only: ['cassava', 'corn'] }; assert(!F.ration(cow, F.INGREDIENTS, 'silage', few).ok);
+for (const only of [[], ['cassava', 'corn'], ['soy']]) { const add = F.unlock(cow, F.INGREDIENTS, { ...cheap, only }); assert(add.length); assert(F.ration(cow, F.INGREDIENTS, 'silage', { ...cheap, only: only.concat(add.map(i => i.id)) }).ok); }
 // เช็กอาหารที่ให้จริง
 F.simplex([[-1, -1], [1, 0]], [-4, 3], [1, 2]).forEach((v, i) => near(v, [3, 1][i], 1e-9)); // x+y≥4, x≤3 ต่ำสุด x+2y
 assert.strictEqual(F.simplex([[1], [-1]], [1, -2], [1]), null);

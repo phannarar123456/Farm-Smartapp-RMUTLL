@@ -46,7 +46,7 @@
   // ไล่ทุกส่วนผสมทีละ 5% ของส่วน 98% แล้วเก็บสูตรที่ถูกที่สุดที่ผ่านเกณฑ์
   function formulate(ings, std, strat) {
     const min = ings.find(i => i.type === 'fixed');
-    const L = ings.filter(i => i.type === 'conc' && i.on);
+    const L = ings.filter(i => i.type === 'conc' && i.on && (!strat.only || strat.only.includes(i.id)));
     const max = L.map(i => Math.min(STEPS, Math.floor(i.cap / 5 + EPS)));
     const room = L.map((_, k) => max.slice(k).reduce((a, b) => a + b, 0));
     const share = (100 - FIXED) / STEPS / 100, f = FIXED / 100;
@@ -86,6 +86,7 @@
     return (easy.length ? easy : l).slice().sort((a, b) => a.price / a.dm - b.price / b.dm)[0].id;
   };
 
+  // roughId และ strat.lowRough เป็นรหัสเดียวหรือหลายรหัสก็ได้ หลายชนิดแบ่งวัตถุแห้งเท่ากัน strat.only = อาหารข้นที่ให้ใช้ (ไม่ใส่ = ทุกชนิดที่เปิด)
   // strat.graze = สัดส่วนอาหารหยาบที่แทะเล็มเอง, strat.lowRough = อาหารหยาบที่ใช้เสริมแทน roughId (ไม่ใช้กับลูกโค)
   // strat.plan = 'ratio': โครีดนมได้อาหารข้น 40% หยาบ 60% ของวัตถุแห้ง (ข้อมูลภาคสนาม) ถ้าไม่ระบุใช้ปริมาณตามน้ำนมจากคู่มือ
   function ration(cow, ings, roughId, strat, cache) {
@@ -95,17 +96,30 @@
     if (!f) return { std, ok: false };
     if (strat.plan === 'ratio' && std.stage === 'milking') std = { ...std, kg: cow.weight * 0.03 * 0.4 / (f.dm / 100) };
     const calf = std.stage === 'calf', graze = calf ? 0 : strat.graze || 0;
-    const rough = ings.find(i => i.id === (!calf && strat.lowRough || roughId));
+    const pick = [].concat(!calf && strat.lowRough || roughId), rs = ings.filter(i => pick.includes(i.id)), rough = rs[0], roughCp = rs.reduce((a, i) => a + i.cp, 0) / rs.length;
     const items = f.items.map(x => { const kg = std.kg * x.pct / 100; return { ing: x.ing, pct: x.pct, kg, cost: kg * x.ing.price }; });
     const dmi = cow.weight * 0.03, concDm = std.kg * f.dm / 100;
     const milkDm = std.stage === 'calf' && cow.age < 3 ? 0.5 : 0;
     const roughDm = Math.max(dmi - concDm - milkDm, std.stage === 'milking' ? 0.4 * dmi : 0.1);
-    const grazeDm = roughDm * graze, roughKg = (roughDm - grazeDm) / (rough.dm / 100), totalDm = concDm + milkDm + roughDm;
-    const concCost = std.kg * f.price, roughCost = roughKg * rough.price, cost = concCost + roughCost;
+    const grazeDm = roughDm * graze, totalDm = concDm + milkDm + roughDm;
+    const roughs = rs.map(ing => { const kg = (roughDm - grazeDm) / rs.length / (ing.dm / 100); return { ing, kg, cost: kg * ing.price }; });
+    const roughKg = roughs.reduce((a, x) => a + x.kg, 0), roughCost = roughs.reduce((a, x) => a + x.cost, 0);
+    const concCost = std.kg * f.price, cost = concCost + roughCost;
     const milk = std.stage === 'milking' ? cow.milk : 0;
-    return { std, manualKg, ok: true, f, items, rough, roughKg, roughCost, graze, grazeKg: grazeDm / (GRASS.dm / 100), concCost, cost, dmi, totalDm,
-      concShare: concDm / totalDm * 100, cpAll: (concDm * f.cp + (roughDm - grazeDm) * rough.cp + grazeDm * GRASS.cp) / (concDm + roughDm), dmPctBw: totalDm / cow.weight * 100,
+    return { std, manualKg, ok: true, f, items, rough, roughs, roughKg, roughCost, graze, grazeKg: grazeDm / (GRASS.dm / 100), concCost, cost, dmi, totalDm,
+      concShare: concDm / totalDm * 100, cpAll: (concDm * f.cp + (roughDm - grazeDm) * roughCp + grazeDm * GRASS.cp) / (concDm + roughDm), dmPctBw: totalDm / cow.weight * 100,
       milk, perMilk: milk > 0 ? cost / milk : null, perLactation: milk > 0 ? cost * 305 : null };
+  }
+
+  // เลือกอาหารข้นไว้แล้วทำสูตรไม่ได้: หาวัตถุดิบน้อยชนิดที่สุด (ไม่เกิน 3) ที่ติ๊กเพิ่มแล้วผ่านเกณฑ์ เลือกชุดที่ถูกที่สุด
+  function unlock(cow, ings, strat) {
+    const std = standard(cow), only = strat.only || [], more = ings.filter(i => i.type === 'conc' && i.on && !only.includes(i.id));
+    const sets = (n, from) => n ? more.slice(from).flatMap((x, i) => sets(n - 1, from + i + 1).map(r => [x, ...r])) : [[]];
+    for (let n = 1; n <= 3; n++) {
+      const hit = sets(n, 0).map(add => ({ add, f: formulate(ings, std, { ...strat, only: only.concat(add.map(i => i.id)) }) })).filter(x => x.f).sort((a, b) => a.f.price - b.f.price)[0];
+      if (hit) return hit.add;
+    }
+    return null;
   }
 
   function warnings(cow, r) {
@@ -131,7 +145,7 @@
       const s = stages[r.std.stage] || (stages[r.std.stage] = { n: 0, cost: 0 });
       s.n++; s.cost += r.cost;
       r.items.forEach(i => add(i.ing, i.kg, i.cost));
-      add(r.rough, r.roughKg, r.roughCost);
+      r.roughs.forEach(x => add(x.ing, x.kg, x.cost));
     });
     return t;
   }
@@ -302,6 +316,6 @@
     return res;
   }
 
-  const api = { simplex, need, feedSum, advise, grazeShare, cheapRough, kindOf, seasonPlan, milkAverage, INGREDIENTS, STATUS, STAGES, STRATEGIES, stageOf, fcm, standard, formulate, ration, warnings, herd };
+  const api = { unlock, simplex, need, feedSum, advise, grazeShare, cheapRough, kindOf, seasonPlan, milkAverage, INGREDIENTS, STATUS, STAGES, STRATEGIES, stageOf, fcm, standard, formulate, ration, warnings, herd };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Feed = api;
 })(typeof window !== 'undefined' ? window : globalThis);
